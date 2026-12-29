@@ -28,6 +28,8 @@ export const PROMPT_FILES = {
     research: "research_task.md",
     writing: "writing_task.md",
     validation: "validation_task.md",
+    /** Content Studio only: rewrites a post from the author's feedback (post versions). */
+    revision: "revision_task.md",
   },
   judge: "judge_prompt.md",
   pipeline: "pipeline.yaml",
@@ -128,21 +130,36 @@ export class PromptStore {
   async #loadUncached(version: string): Promise<PromptBundle> {
     await this.#assertVersion(version);
     const { agents, tasks } = PROMPT_FILES;
-    const [research, writer, validator, researchTask, writingTask, validationTask, judge, pipeline] =
-      await Promise.all([
-        this.#yaml(version, agents.research, agentProfileSchema),
-        this.#yaml(version, agents.writer, agentProfileSchema),
-        this.#yaml(version, agents.validator, agentProfileSchema),
-        this.#read(version, tasks.research),
-        this.#read(version, tasks.writing),
-        this.#read(version, tasks.validation),
-        this.#read(version, PROMPT_FILES.judge),
-        this.#yaml(version, PROMPT_FILES.pipeline, pipelineTemplatesSchema),
-      ]);
+    const [
+      research,
+      writer,
+      validator,
+      researchTask,
+      writingTask,
+      validationTask,
+      revisionTask,
+      judge,
+      pipeline,
+    ] = await Promise.all([
+      this.#yaml(version, agents.research, agentProfileSchema),
+      this.#yaml(version, agents.writer, agentProfileSchema),
+      this.#yaml(version, agents.validator, agentProfileSchema),
+      this.#read(version, tasks.research),
+      this.#read(version, tasks.writing),
+      this.#read(version, tasks.validation),
+      this.#read(version, tasks.revision),
+      this.#read(version, PROMPT_FILES.judge),
+      this.#yaml(version, PROMPT_FILES.pipeline, pipelineTemplatesSchema),
+    ]);
     return {
       version,
       agents: { research, writer, validator },
-      tasks: { research: researchTask, writing: writingTask, validation: validationTask },
+      tasks: {
+        research: researchTask,
+        writing: writingTask,
+        validation: validationTask,
+        revision: revisionTask,
+      },
       judge,
       pipeline,
     };

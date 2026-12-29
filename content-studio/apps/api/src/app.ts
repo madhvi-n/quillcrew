@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
-import { API_PREFIX } from "@studio/shared";
+import { API_PREFIX, SHARED_PREFIX } from "@studio/shared";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import type { ApiConfig } from "./config";
 import type { AppDeps } from "./deps";
@@ -10,6 +10,8 @@ import { authenticate, redactTokenInUrl } from "./lib/auth";
 import { AppError, errorHandler, sendError } from "./lib/errors";
 import { generationRoutes } from "./routes/generations";
 import { catalogRoutes, healthRoutes, insightsRoutes, promptRoutes } from "./routes/meta";
+import { publicShareRoutes, shareRoutes } from "./routes/shares";
+import { versionRoutes } from "./routes/versions";
 
 export function loggerOptions(config: ApiConfig) {
   return {
@@ -50,11 +52,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(helmet);
   await app.register(cors, {
     origin: config.server.corsOrigins,
-    methods: ["GET", "POST"],
+    methods: ["GET", "POST", "PATCH", "DELETE"],
     exposedHeaders: ["location"],
   });
   await app.register(rateLimit, {
-    global: false, // Only routes that opt in (creating a generation) are limited.
+    global: false, // Only routes that opt in (creating or improving, public suggestions) are limited.
     ...(deps.rateLimitRedis ? { redis: deps.rateLimitRedis } : {}),
     nameSpace: `${config.queue.prefix}:rate-limit:`,
     // Per user: the auth hook runs before the limiter. IP only if a request got past it anonymously.
@@ -76,11 +78,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       v1.addHook("onRequest", authenticate({ secret: config.auth.secret, users: deps.users }));
       await v1.register(catalogRoutes(deps));
       await v1.register(generationRoutes(deps));
+      await v1.register(versionRoutes(deps));
+      await v1.register(shareRoutes(deps));
       await v1.register(insightsRoutes(deps));
       await v1.register(promptRoutes(deps));
     },
     { prefix: API_PREFIX },
   );
+  // Share links are opened by people who are not signed in. A sibling of the /v1 scope, so the
+  // auth hook above (encapsulated in that scope) never runs here.
+  await app.register(publicShareRoutes(deps), { prefix: SHARED_PREFIX });
 
   return app;
 }

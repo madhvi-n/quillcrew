@@ -11,6 +11,8 @@ export const API_ERROR_CODES = [
   "PROMPT_VERSION_NOT_FOUND",
   /** Only failed runs can be started again. */
   "NOT_RETRYABLE",
+  /** Versions, improvements and share links need a successful run (and a successful base version). */
+  "NOT_EDITABLE",
   "PAYLOAD_TOO_LARGE",
   "RATE_LIMITED",
   "QUEUE_UNAVAILABLE",

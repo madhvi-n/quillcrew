@@ -33,6 +33,21 @@ export function isTerminalStatus(status: GenerationStatus): boolean {
 export const GENERATION_SOURCES = ["STUDIO", "CLI_IMPORT", "EVAL"] as const;
 export type GenerationSource = (typeof GENERATION_SOURCES)[number];
 
+/** How a post version was made: the run's own post, an edit by the author, or an AI improvement. */
+export const POST_VERSION_SOURCES = ["GENERATED", "EDITED", "IMPROVED"] as const;
+export type PostVersionSource = (typeof POST_VERSION_SOURCES)[number];
+
+/**
+ * Text limits for post versions and share-link suggestions. POST_MAX_LENGTH is
+ * LinkedIn's limit for a post (counted in UTF-16 units, like String#length).
+ */
+export const POST_LIMITS = {
+  postMaxLength: 3_000,
+  feedbackMaxLength: 1_000,
+  suggestionMaxLength: 2_000,
+  authorNameMaxLength: 80,
+} as const;
+
 /** The judge's five criteria (see prompts/<version>/judge_prompt.md). */
 export const JUDGE_CRITERIA = ["hook", "authenticity", "clarity", "engagement", "toneMatch"] as const;
 export type JudgeCriterion = (typeof JUDGE_CRITERIA)[number];

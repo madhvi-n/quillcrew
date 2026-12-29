@@ -1,7 +1,8 @@
 // Content Studio data model.
 // Users (who signed in through the web app) and their generation runs, from
 // the moment each is queued until it finishes. A user's successful rows double
-// as the writer's long-term memory for that user.
+// as the writer's long-term memory for that user. A successful run's post then
+// gets versions (edits and AI improvements) and can be shared for feedback.
 
 generator client {
   provider = "prisma-client-js"
@@ -26,66 +27,170 @@ enum GenerationSource {
   EVAL
 }
 
+/// How a post version was made.
+enum PostVersionSource {
+  /// Version 1: the run's own post, created when the run succeeds.
+  GENERATED
+  /// Typed by the author.
+  EDITED
+  /// Rewritten by the writer agent from the author's feedback, then validated and judged.
+  IMPROVED
+}
+
 /// One row per email that signed in (OAuth via Auth.js in the web app). Sessions
 /// are stateless JWTs, so there are no session or account tables. Runs that
 /// existed before login was added belong to `legacy@localhost` until
 /// `npm run db:assign-owner` moves them.
 model User {
-  id          String       @id @default(uuid(7)) @db.Uuid
+  id           String        @id @default(uuid(7)) @db.Uuid
   /// Lower-cased.
-  email       String       @unique
-  name        String?
-  image       String?
-  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
-  generations Generation[]
+  email        String        @unique
+  name         String?
+  image        String?
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  generations  Generation[]
+  postVersions PostVersion[]
+  postShares   PostShare[]
 
   @@map("users")
 }
 
 model Generation {
-  id             String           @id @default(uuid(7)) @db.Uuid
-  userId         String           @map("user_id") @db.Uuid
-  user           User             @relation(fields: [userId], references: [id])
-  status         GenerationStatus @default(QUEUED)
-  source         GenerationSource @default(STUDIO)
+  id          String           @id @default(uuid(7)) @db.Uuid
+  userId      String           @map("user_id") @db.Uuid
+  user        User             @relation(fields: [userId], references: [id])
+  status      GenerationStatus @default(QUEUED)
+  source      GenerationSource @default(STUDIO)
   /// Last pipeline step that finished (research, write, validate, judge, memory).
-  currentStep    String?          @map("current_step")
-  attempts       Int              @default(0)
+  currentStep String?          @map("current_step")
+  attempts    Int              @default(0)
 
-  topic          String
+  topic         String
   /// Lower-cased, de-duplicated topic words. GIN-indexed for memory lookups.
-  topicTokens    String[]         @map("topic_tokens")
-  tone           String
-  postType       String           @map("post_type")
-  promptVersion  String           @map("prompt_version")
-  agentModel     String?          @map("agent_model")
-  judgeModel     String?          @map("judge_model")
+  topicTokens   String[] @map("topic_tokens")
+  tone          String
+  postType      String   @map("post_type")
+  promptVersion String   @map("prompt_version")
+  agentModel    String?  @map("agent_model")
+  judgeModel    String?  @map("judge_model")
 
   /// Denormalised from `post` / `validation` / `judge` for listing, sorting and charts.
-  postContent    String?          @map("post_content")
+  postContent    String? @map("post_content")
   hook           String?
-  validatorScore Float?           @map("validator_score")
-  judgeScore     Float?           @map("judge_score")
+  validatorScore Float?  @map("validator_score")
+  judgeScore     Float?  @map("judge_score")
 
-  research       Json?
-  post           Json?
-  validation     Json?
-  judge          Json?
-  issues         Json             @default("[]")
+  research   Json?
+  post       Json?
+  validation Json?
+  judge      Json?
+  issues     Json  @default("[]")
 
-  failureCode    String?          @map("failure_code")
-  failureStep    String?          @map("failure_step")
-  failureDetail  String?          @map("failure_detail")
+  failureCode   String? @map("failure_code")
+  failureStep   String? @map("failure_step")
+  failureDetail String? @map("failure_detail")
 
-  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  startedAt      DateTime?        @map("started_at") @db.Timestamptz(3)
-  finishedAt     DateTime?        @map("finished_at") @db.Timestamptz(3)
-  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  startedAt  DateTime? @map("started_at") @db.Timestamptz(3)
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  versions    PostVersion[]
+  shares      PostShare[]
+  suggestions PostSuggestion[]
 
   @@index([createdAt(sort: Desc), id(sort: Desc)])
   @@index([userId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([status, createdAt(sort: Desc)])
   @@index([topicTokens], type: Gin)
   @@map("generations")
+}
+
+/// One version of a successful run's post. Version 1 is the run's own post; the
+/// `generations` row keeps that original unchanged (history, insights and memory
+/// read it), and every later edit or improvement is a new row here.
+/// Versions, shares and suggestions belong to their run, so they are deleted with it
+/// (cascade); their owner is restricted like users → generations.
+model PostVersion {
+  id               String            @id @default(uuid(7)) @db.Uuid
+  generationId     String            @map("generation_id") @db.Uuid
+  generation       Generation        @relation(fields: [generationId], references: [id], onDelete: Cascade)
+  /// The author (the run's owner).
+  userId           String            @map("user_id") @db.Uuid
+  user             User              @relation(fields: [userId], references: [id])
+  /// 1-based, unique per run.
+  number           Int
+  source           PostVersionSource
+  /// The post text. Null only while an IMPROVED version is queued or running, or after it failed.
+  content          String?
+  hook             String?
+  wordCount        Int?              @map("word_count")
+  /// The author's instruction (IMPROVED only).
+  feedback         String?
+  /// The version this one was derived from.
+  basedOnVersionId String?           @map("based_on_version_id") @db.Uuid
+  basedOn          PostVersion?      @relation("PostVersionLineage", fields: [basedOnVersionId], references: [id], onDelete: SetNull)
+  derived          PostVersion[]     @relation("PostVersionLineage")
+  /// GENERATED and EDITED versions are SUCCEEDED as soon as they exist.
+  status           GenerationStatus  @default(SUCCEEDED)
+
+  validatorScore Float?  @map("validator_score")
+  judgeScore     Float?  @map("judge_score")
+  validation     Json?
+  judge          Json?
+  issues         Json    @default("[]")
+  failureCode    String? @map("failure_code")
+  failureDetail  String? @map("failure_detail")
+  agentModel     String? @map("agent_model")
+  judgeModel     String? @map("judge_model")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  suggestions PostSuggestion[]
+
+  @@unique([generationId, number])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("post_versions")
+}
+
+/// A public, read-only link to a run's latest post, for collecting suggestions.
+/// Only the SHA-256 of the token is stored; the token itself is shown once.
+model PostShare {
+  id           String     @id @default(uuid(7)) @db.Uuid
+  generationId String     @map("generation_id") @db.Uuid
+  generation   Generation @relation(fields: [generationId], references: [id], onDelete: Cascade)
+  /// The run's owner, who created the link.
+  userId       String     @map("user_id") @db.Uuid
+  user         User       @relation(fields: [userId], references: [id])
+  /// Hex SHA-256 of the base64url token.
+  tokenHash    String     @unique @map("token_hash")
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt    DateTime?  @map("revoked_at") @db.Timestamptz(3)
+
+  suggestions PostSuggestion[]
+
+  @@index([generationId, createdAt(sort: Desc)])
+  @@map("post_shares")
+}
+
+/// A suggestion left by someone with a share link. Anonymous: only an optional name.
+model PostSuggestion {
+  id           String       @id @default(uuid(7)) @db.Uuid
+  shareId      String       @map("share_id") @db.Uuid
+  share        PostShare    @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  generationId String       @map("generation_id") @db.Uuid
+  generation   Generation   @relation(fields: [generationId], references: [id], onDelete: Cascade)
+  /// The version the visitor was shown.
+  versionId    String?      @map("version_id") @db.Uuid
+  version      PostVersion? @relation(fields: [versionId], references: [id], onDelete: SetNull)
+  authorName   String?      @map("author_name")
+  body         String
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  resolvedAt   DateTime?    @map("resolved_at") @db.Timestamptz(3)
+
+  @@index([generationId, createdAt(sort: Desc)])
+  @@index([shareId])
+  @@map("post_suggestions")
 }

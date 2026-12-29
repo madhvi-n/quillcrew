@@ -1,36 +1,24 @@
-import { JUDGE_CRITERIA, type GenerationDetail } from "@studio/shared";
+import type { GenerationDetail } from "@studio/shared";
 import { useTranslations } from "next-intl";
 import { CopyButton } from "./CopyButton";
-import { ScoreBar } from "./ScoreBar";
+import { FeedbackPanel, ScoresPanel } from "./PostReview";
 
-type FeedbackKey =
-  | "suggestions"
-  | "accuracyIssues"
-  | "qualityIssues"
-  | "cringeFlags"
-  | "strengths"
-  | "weaknesses"
-  | "deductions";
-
-/** Everything a run produced. Renders only the parts that exist, so it also works mid-run. */
-export function GenerationResult({ generation: run }: { generation: GenerationDetail }) {
+/**
+ * Everything a run produced. Renders only the parts that exist, so it also works mid-run.
+ * With `showPost={false}` (the run details page, where the versions panel shows the post and
+ * its scores) only the research and warnings are left.
+ */
+export function GenerationResult({
+  generation: run,
+  showPost = true,
+}: {
+  generation: GenerationDetail;
+  showPost?: boolean;
+}) {
   const t = useTranslations("result");
   const tSteps = useTranslations("steps");
   const tIssues = useTranslations("issues");
-  const tCriteria = useTranslations("judgeCriteria");
 
-  const feedback: Array<{ key: FeedbackKey; items: string[] }> = [
-    { key: "suggestions" as const, items: run.validation?.suggestions ?? [] },
-    { key: "accuracyIssues" as const, items: run.validation?.accuracyIssues ?? [] },
-    { key: "qualityIssues" as const, items: run.validation?.qualityIssues ?? [] },
-    { key: "cringeFlags" as const, items: run.validation?.cringeFlags ?? [] },
-    { key: "strengths" as const, items: run.judge?.strengths ?? [] },
-    { key: "weaknesses" as const, items: run.judge?.weaknesses ?? [] },
-    { key: "deductions" as const, items: run.judge?.deductions ?? [] },
-  ].filter((group) => group.items.length > 0);
-
-  const judge = run.judge;
-  const hasCriteria = judge !== null && JUDGE_CRITERIA.some((criterion) => judge.scores[criterion] !== null);
   const insights = run.research?.insights;
   const factsUsed = run.post?.factsUsed ?? [];
 
@@ -53,7 +41,7 @@ export function GenerationResult({ generation: run }: { generation: GenerationDe
         </div>
       )}
 
-      {run.post && (
+      {showPost && run.post && (
         <section className="panel" aria-labelledby={`post-${run.id}`}>
           <div className="panel-head">
             <h3 id={`post-${run.id}`}>{t("post")}</h3>
@@ -64,49 +52,17 @@ export function GenerationResult({ generation: run }: { generation: GenerationDe
         </section>
       )}
 
-      {(run.validation || run.judge) && (
-        <section className="panel" aria-labelledby={`scores-${run.id}`}>
-          <h3 id={`scores-${run.id}`}>{t("scores")}</h3>
-          <div className="scores">
-            <ScoreBar label={t("validator")} score={run.validation?.score ?? run.validatorScore} emphasis />
-            <ScoreBar label={t("judge")} score={run.judge?.overall ?? run.judgeScore} emphasis />
-            {hasCriteria &&
-              JUDGE_CRITERIA.map((criterion) => (
-                <ScoreBar key={criterion} label={tCriteria(criterion)} score={judge.scores[criterion]} />
-              ))}
-          </div>
-          <ul className="meta-list">
-            {run.validation?.verdict && (
-              <li>
-                {t("validator")} · {t("verdict", { verdict: run.validation.verdict })}
-              </li>
-            )}
-            {run.judge?.verdict && (
-              <li>
-                {t("judge")} · {t("verdict", { verdict: run.judge.verdict })}
-              </li>
-            )}
-            {run.judge?.model && <li>{t("judgedBy", { model: run.judge.model })}</li>}
-          </ul>
-        </section>
-      )}
-
-      {feedback.length > 0 && (
-        <section className="panel" aria-labelledby={`feedback-${run.id}`}>
-          <h3 id={`feedback-${run.id}`}>{t("feedback")}</h3>
-          <div className="feedback-grid">
-            {feedback.map((group) => (
-              <div key={group.key}>
-                <h4>{t(group.key)}</h4>
-                <ul className="bullets">
-                  {group.items.map((item, index) => (
-                    <li key={index}>{item}</li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </section>
+      {showPost && (
+        <>
+          <ScoresPanel
+            id={run.id}
+            validation={run.validation}
+            judge={run.judge}
+            validatorScore={run.validatorScore}
+            judgeScore={run.judgeScore}
+          />
+          <FeedbackPanel id={run.id} validation={run.validation} judge={run.judge} />
+        </>
       )}
 
       {run.research && (

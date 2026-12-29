@@ -719,6 +719,111 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+/* ── Post versions and sharing ────────────────────────────────────────── */
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+@media (max-width: 860px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.version-list,
+.suggestion-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.version-item {
+  inline-size: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  font: inherit;
+  text-align: start;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.version-item:hover {
+  background: var(--sunken);
+}
+.version-item[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.version-title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.spinner {
+  display: inline-block;
+  inline-size: 12px;
+  block-size: 12px;
+  border: 2px solid var(--line);
+  border-block-start-color: var(--accent);
+  border-radius: 50%;
+  vertical-align: -1px;
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
+}
+.share-url {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.share-url input {
+  font-family: var(--font-stack-mono);
+  font-size: 13px;
+}
+.suggestion {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.suggestion[data-resolved] {
+  opacity: 0.7;
+  background: var(--sunken);
+}
+.suggestion-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.shared-page {
+  max-inline-size: 760px;
+  margin-inline: auto;
+}
+
 /* ── Insights ─────────────────────────────────────────────────────────── */
 .kpis {
   display: grid;

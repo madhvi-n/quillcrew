@@ -6,6 +6,7 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import { GenerationResult } from "@/components/GenerationResult";
 import { ErrorNotice } from "@/components/Notice";
 import { PageHeader } from "@/components/PageHeader";
+import { PostWorkspace } from "@/components/PostWorkspace";
 import { RetryRunButton } from "@/components/RetryRunButton";
 import { StatusBadge } from "@/components/StatusBadge";
 import { StepTimeline } from "@/components/StepTimeline";
@@ -28,6 +29,19 @@ async function load(id: string) {
   return result;
 }
 
+/** Versions, share links and suggestions: only successful runs have them. */
+async function loadWorkspace(id: string) {
+  const [versions, shares, suggestions] = await Promise.all([
+    attempt(serverApi.versions(id)),
+    attempt(serverApi.shares(id)),
+    attempt(serverApi.suggestions(id)),
+  ]);
+  if (!versions.ok) return { ok: false as const, error: versions.error };
+  if (!shares.ok) return { ok: false as const, error: shares.error };
+  if (!suggestions.ok) return { ok: false as const, error: suggestions.error };
+  return { ok: true as const, versions: versions.data, shares: shares.data, suggestions: suggestions.data };
+}
+
 export async function generateMetadata({ params }: DetailProps): Promise<Metadata> {
   const result = await load((await params).id);
   return result.ok ? { title: result.data.topic } : {};
@@ -39,6 +53,10 @@ export default async function GenerationDetailPage({ params }: DetailProps) {
   const result = await load((await params).id);
   if (!result.ok) return <ErrorNotice code={result.error.code} />;
   const run = result.data;
+  const apiUrl = getConfig().publicApiUrl;
+  const workspace = run.status === "SUCCEEDED" ? await loadWorkspace(run.id) : null;
+  // Runs without versions (none are expected after the backfill) keep the plain result view.
+  const showWorkspace = workspace?.ok === true && workspace.versions.length > 0;
 
   const tone = isOneOf(TONES, run.tone) ? t(`tones.${run.tone}`) : run.tone || t("common.notAvailable");
   const postType = isOneOf(POST_TYPES, run.postType)
@@ -92,9 +110,19 @@ export default async function GenerationDetailPage({ params }: DetailProps) {
           <Link href={{ pathname: "/generate", query: { run: run.id } }}>{t("detail.watchLive")}</Link>
         </p>
       )}
-      {run.status === "FAILED" && <RetryRunButton apiUrl={getConfig().publicApiUrl} runId={run.id} />}
+      {run.status === "FAILED" && <RetryRunButton apiUrl={apiUrl} runId={run.id} />}
       <StepTimeline generation={run} />
-      <GenerationResult generation={run} />
+      {workspace && !workspace.ok && <ErrorNotice code={workspace.error.code} />}
+      {showWorkspace && (
+        <PostWorkspace
+          apiUrl={apiUrl}
+          runId={run.id}
+          versions={workspace.versions}
+          shares={workspace.shares}
+          suggestions={workspace.suggestions}
+        />
+      )}
+      <GenerationResult generation={run} showPost={!showWorkspace} />
     </div>
   );
 }

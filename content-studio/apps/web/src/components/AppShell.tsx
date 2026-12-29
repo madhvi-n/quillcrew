@@ -4,9 +4,13 @@ import type { ReactNode } from "react";
 import { Link } from "@/i18n/navigation";
 import { ApiStatusBanner } from "./ApiStatus";
 import { NavLinks } from "./NavLinks";
+import { SignedInChrome } from "./SignedInChrome";
 import { UserMenu } from "./UserMenu";
 
-/** `user` is null on the sign-in page; every other page requires a session (see proxy.ts). */
+/**
+ * `user` is null on the sign-in page and for signed-out visitors to a share link (/s/<token>);
+ * every other page requires a session (see proxy.ts).
+ */
 export function AppShell({ children, user }: { children: ReactNode; user: User | null }) {
   const t = useTranslations();
   const links = [
@@ -27,10 +31,10 @@ export function AppShell({ children, user }: { children: ReactNode; user: User |
             {t("meta.title")}
           </Link>
           {user && (
-            <>
+            <SignedInChrome>
               <NavLinks links={links} label={t("nav.label")} />
               <UserMenu user={user} />
-            </>
+            </SignedInChrome>
           )}
         </div>
       </header>

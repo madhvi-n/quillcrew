@@ -1,11 +1,14 @@
 export { describeError, PromptFileError, PromptVersionNotFoundError } from "./errors";
 export {
   createPipeline,
+  formatSavedResearch,
   type LlmRole,
   type Pipeline,
   type PipelineDeps,
   type PipelineInput,
   type PipelineSettings,
+  type RevisionInput,
+  type RevisionResult,
 } from "./graph";
 export { parseJsonObject } from "./json";
 export { createChatClient, type ChatClient, type ChatClientOptions, type ChatRequest } from "./llm";

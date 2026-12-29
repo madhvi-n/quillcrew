@@ -7,6 +7,7 @@ export {
   type MemoryRow,
   type RunInput,
 } from "./generations";
+export { createShareRepository, type ActiveShare, type NewSuggestion, type ShareRepository } from "./shares";
 export {
   createUserRepository,
   LEGACY_OWNER_EMAIL,
@@ -14,3 +15,11 @@ export {
   type UserRecord,
   type UserRepository,
 } from "./users";
+export {
+  createPostVersionRepository,
+  type ImproveInput,
+  type ImprovedResult,
+  type NewEditedVersion,
+  type NewImprovedVersion,
+  type PostVersionRepository,
+} from "./versions";

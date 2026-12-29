@@ -6,6 +6,10 @@
  *
  * Nodes are pure with respect to their dependencies (prompts, LLM clients,
  * search, memory), which are injected so the graph can be tested with fakes.
+ *
+ * `revise` is the post-versions path: the writer rewrites an existing post from
+ * the author's feedback (revision_task.md), then the same validate and judge
+ * steps score it. No search and no memory reads or writes.
  */
 import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
 import {
@@ -43,6 +47,27 @@ export interface PipelineInput {
   tone: string;
   postType: string;
   promptVersion: string;
+}
+
+/** Input for revising a post: the run's settings, the text to change and the author's feedback. */
+export interface RevisionInput {
+  topic: string;
+  tone: string;
+  postType: string;
+  /** The run's prompt version. */
+  promptVersion: string;
+  currentPost: string;
+  feedback: string;
+  /** The run's saved research; the writer and validator may only use these facts. */
+  research: ResearchData | null;
+}
+
+/** `post` is null when the writer failed; validation and judging only run on a post. */
+export interface RevisionResult {
+  post: PostData | null;
+  validation: ValidationData | null;
+  judge: JudgeData | null;
+  issues: PipelineIssue[];
 }
 
 /** A model plus the sampling settings it runs with. */
@@ -108,6 +133,26 @@ function required<T>(value: T | undefined, name: string): T {
 
 function publicResearch({ insightsText: _omit, ...research }: ResearchOutput): ResearchData {
   return research;
+}
+
+/**
+ * Research as the writer and validator see it when only the saved run is left (the
+ * agent's raw text is not stored): the parsed insights plus the sources, in the
+ * research task's JSON shape.
+ */
+export function formatSavedResearch(research: ResearchData | null): string {
+  const insights = research?.insights;
+  return JSON.stringify(
+    {
+      key_facts: insights?.keyFacts ?? [],
+      trending_angles: insights?.trendingAngles ?? [],
+      credible_sources: insights?.credibleSources ?? [],
+      hook_opportunities: insights?.hookOpportunities ?? [],
+      sources: research?.sources ?? [],
+    },
+    null,
+    2,
+  );
 }
 
 export function createPipeline(deps: PipelineDeps) {
@@ -192,36 +237,47 @@ export function createPipeline(deps: PipelineDeps) {
 
   const routeAfterWrite = (state: State) => (state.writerOutput ? "ok" : "failed");
 
-  async function validate(state: State): Promise<NodeUpdate> {
-    const { tone, promptVersion } = state.input;
-    const bundle = await prompts.load(promptVersion);
+  /** The validator on one post. A failure is recorded, and the run carries on unvalidated. */
+  async function validatePost(post: {
+    content: string;
+    insightsText: string;
+    tone: string;
+    promptVersion: string;
+  }): Promise<{ validation: ValidationData; issues: PipelineIssue[] }> {
+    const bundle = await prompts.load(post.promptVersion);
     const task = fill(bundle.tasks.validation, {
-      post_content: required(state.writerOutput, "writerOutput").content,
-      research_insights: required(state.researchOutput, "researchOutput").insightsText,
-      tone,
+      post_content: post.content,
+      research_insights: post.insightsText,
+      tone: post.tone,
     });
     try {
       const raw = await askAgent(bundle, bundle.agents.validator, task);
-      return { validatorOutput: normalizeValidation(parseJsonObject(raw)) };
+      return { validation: normalizeValidation(parseJsonObject(raw)), issues: [] };
     } catch (error) {
       return {
-        validatorOutput: emptyValidation(),
+        validation: emptyValidation(),
         issues: [issue("validate", "VALIDATOR_FAILED", describeError(error))],
       };
     }
   }
 
-  async function judgePost(state: State): Promise<NodeUpdate> {
+  /** The independent judge on one post. A failure is recorded, and the post stays unscored. */
+  async function judgeContent(post: {
+    content: string;
+    topic: string;
+    tone: string;
+    postType: string;
+    promptVersion: string;
+  }): Promise<{ judge: JudgeData; issues: PipelineIssue[] }> {
     if (!judge) {
-      return { judgeOutput: emptyJudge(null), issues: [issue("judge", "JUDGE_DISABLED", null)] };
+      return { judge: emptyJudge(null), issues: [issue("judge", "JUDGE_DISABLED", null)] };
     }
-    const { topic, tone, postType, promptVersion } = state.input;
-    const bundle = await prompts.load(promptVersion);
+    const bundle = await prompts.load(post.promptVersion);
     const prompt = fill(bundle.judge, {
-      post_content: required(state.writerOutput, "writerOutput").content,
-      topic,
-      tone,
-      post_type: postType,
+      post_content: post.content,
+      topic: post.topic,
+      tone: post.tone,
+      post_type: post.postType,
     });
     try {
       const raw = await judge.client.complete({
@@ -230,13 +286,35 @@ export function createPipeline(deps: PipelineDeps) {
         maxTokens: judge.maxTokens,
         user: prompt,
       });
-      return { judgeOutput: normalizeJudge(parseJsonObject(raw), judge.model) };
+      return { judge: normalizeJudge(parseJsonObject(raw), judge.model), issues: [] };
     } catch (error) {
       return {
-        judgeOutput: emptyJudge(judge.model),
+        judge: emptyJudge(judge.model),
         issues: [issue("judge", "JUDGE_FAILED", describeError(error))],
       };
     }
+  }
+
+  async function validate(state: State): Promise<NodeUpdate> {
+    const { validation, issues } = await validatePost({
+      content: required(state.writerOutput, "writerOutput").content,
+      insightsText: required(state.researchOutput, "researchOutput").insightsText,
+      tone: state.input.tone,
+      promptVersion: state.input.promptVersion,
+    });
+    return { validatorOutput: validation, ...(issues.length > 0 ? { issues } : {}) };
+  }
+
+  async function judgePost(state: State): Promise<NodeUpdate> {
+    const { topic, tone, postType, promptVersion } = state.input;
+    const { judge: judgeOutput, issues } = await judgeContent({
+      content: required(state.writerOutput, "writerOutput").content,
+      topic,
+      tone,
+      postType,
+      promptVersion,
+    });
+    return { judgeOutput, ...(issues.length > 0 ? { issues } : {}) };
   }
 
   async function remember(state: State): Promise<NodeUpdate> {
@@ -312,7 +390,52 @@ export function createPipeline(deps: PipelineDeps) {
     }
   }
 
-  return { run };
+  /**
+   * Rewrites a post from the author's feedback with the writer agent, then validates and
+   * judges the result like a new run. Returns `post: null` (and WRITER_FAILED) when the
+   * writer gives nothing usable.
+   */
+  async function revise(input: RevisionInput): Promise<RevisionResult> {
+    const bundle = await prompts.load(input.promptVersion);
+    const insightsText = formatSavedResearch(input.research);
+    const task = fill(bundle.tasks.revision, {
+      topic: input.topic,
+      tone: input.tone,
+      post_type: input.postType,
+      current_post: input.currentPost,
+      feedback: input.feedback,
+      research_insights: insightsText,
+    });
+    let post: PostData;
+    try {
+      const raw = await askAgent(bundle, bundle.agents.writer, task);
+      post = normalizeWriterOutput(parseJsonObject(raw), settings.contentLocale);
+    } catch (error) {
+      return {
+        post: null,
+        validation: null,
+        judge: null,
+        issues: [issue("write", "WRITER_FAILED", describeError(error))],
+      };
+    }
+    const [validated, judged] = await Promise.all([
+      validatePost({
+        content: post.content,
+        insightsText,
+        tone: input.tone,
+        promptVersion: input.promptVersion,
+      }),
+      judgeContent({ ...input, content: post.content }),
+    ]);
+    return {
+      post,
+      validation: validated.validation,
+      judge: judged.judge,
+      issues: [...validated.issues, ...judged.issues],
+    };
+  }
+
+  return { run, revise };
 }
 
 export type Pipeline = ReturnType<typeof createPipeline>;

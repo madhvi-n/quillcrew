@@ -14,14 +14,14 @@ browser ──► Next.js (apps/web, :3000) ──► Fastify API (apps/api, :40
                                                                 └─ Tavily search
 ```
 
-| Package             | What it holds                                                                                                        |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `packages/shared`   | Catalog (tones, post types, steps), DTOs, error codes, request schemas, env helpers                                  |
-| `packages/db`       | Prisma schema, migrations, repository, CLI history importer                                                          |
-| `packages/pipeline` | The LangGraph port: prompt loading, LLM client, Tavily, memory formatting, graph                                     |
-| `apps/api`          | REST + SSE: `/v1/catalog`, `/v1/generations`, `/v1/generations/:id/events`, `/v1/insights`, `/v1/prompts`, `/health` |
-| `apps/worker`       | BullMQ worker that runs the pipeline and records every step                                                          |
-| `apps/web`          | Next.js 16 App Router UI: sign-in (Auth.js), Generate, History, Insights, Prompts (next-intl, English)               |
+| Package             | What it holds                                                                                                                                                                                  |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/shared`   | Catalog (tones, post types, steps), DTOs, error codes, request schemas, env helpers                                                                                                            |
+| `packages/db`       | Prisma schema, migrations, repository, CLI history importer                                                                                                                                    |
+| `packages/pipeline` | The LangGraph port: prompt loading, LLM client, Tavily, memory formatting, graph                                                                                                               |
+| `apps/api`          | REST + SSE: `/v1/catalog`, `/v1/generations` (plus `/versions`, `/shares`, `/suggestions`), `/v1/generations/:id/events`, `/v1/insights`, `/v1/prompts`, public `/v1/shared/:token`, `/health` |
+| `apps/worker`       | BullMQ worker that runs the pipeline and records every step                                                                                                                                    |
+| `apps/web`          | Next.js 16 App Router UI: sign-in (Auth.js), Generate, History, Insights, Prompts (next-intl, English)                                                                                         |
 
 Prompts are read from `../prompts/<version>/` — the same files the Python CLI uses — plus
 `pipeline.yaml`, which holds the research queries and memory wording the Python code hard-codes.
@@ -63,7 +63,7 @@ and 4000. Stop with `docker compose down` (add `-v` to delete the database).
 
 ## Sign-in
 
-Every page and every API route except `/health` needs a signed-in user, and each user sees only their
+Every page and every API route except `/health` and share links (`/s/<token>`, `/v1/shared/*`) needs a signed-in user, and each user sees only their
 own runs, insights and writing memory. Sign-in uses [Auth.js](https://authjs.dev) with GitHub and/or
 Google; a provider is offered when both its variables are set, and at least one is required.
 
@@ -104,6 +104,35 @@ How it fits together:
   fetches a new token and reconnects once.
 - **Worker:** trusts the queue; it reads the run's owner from Postgres, so memory only draws on that
   user's past posts.
+
+## Post versions and share links
+
+On a successful run's details page (History → a run):
+
+- **Versions.** Version 1 is the run's own post (the worker creates it when the run succeeds; a
+  migration backfilled it for older runs). **Edit** saves your text as a new version; **Improve with
+  feedback** queues an `improve-version` job: the writer revises the version with
+  `prompts/<version>/revision_task.md`, then the validator and judge score it (no search, no memory
+  writes). The `generations` row keeps the original run, so history, insights and memory are unchanged.
+- **Open in LinkedIn** opens LinkedIn's composer with the text filled in (disabled over LinkedIn's
+  3,000-character limit); you review and post it yourself. Nothing calls a LinkedIn API.
+- **Share for feedback** creates a link, `/s/<token>`, that anyone can open without signing in. It
+  shows the topic, tone, post type and latest version, and takes suggestions (name optional; 5 a
+  minute per IP). Only a SHA-256 of the token is stored, so the URL is shown once; creating a new link
+  revokes the old one. Suggestions appear on the run's page, where **Use as feedback** prefills Improve.
+
+| Route                                                  | Auth   | Does                                       |
+| ------------------------------------------------------ | ------ | ------------------------------------------ |
+| `GET /v1/generations/:id/versions`                     | owner  | Versions, newest first                     |
+| `POST /v1/generations/:id/versions`                    | owner  | `{content, basedOnVersionId?}`: an edit    |
+| `POST /v1/generations/:id/versions/:versionId/improve` | owner  | `{feedback}`: queues an improvement (202)  |
+| `POST /v1/generations/:id/shares`                      | owner  | New link; returns the token once           |
+| `GET /v1/generations/:id/shares`                       | owner  | Links (without tokens)                     |
+| `DELETE /v1/generations/:id/shares/:shareId`           | owner  | Revokes a link                             |
+| `GET /v1/generations/:id/suggestions`                  | owner  | Suggestions, newest first                  |
+| `PATCH /v1/generations/:id/suggestions/:suggestionId`  | owner  | `{resolved}`                               |
+| `GET /v1/shared/:token`                                | public | The latest version, topic, tone, post type |
+| `POST /v1/shared/:token/suggestions`                   | public | `{authorName?, body}`                      |
 
 ## Everyday commands
 

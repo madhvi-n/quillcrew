@@ -5,11 +5,16 @@ import {
   joinUrl,
   type ApiErrorBody,
   type ApiSuccess,
+  type CreateSuggestionBody,
+  type CreatedPostShare,
   type GenerationSummary,
+  type PostShare,
+  type PostSuggestion,
   type PostType,
+  type PostVersion,
   type Tone,
 } from "@studio/shared";
-import { ApiError, requestJson } from "./http";
+import { ApiError, requestJson, type RequestOptions } from "./http";
 
 export interface NewGeneration {
   topic: string;
@@ -58,20 +63,28 @@ async function fetchApiToken(): Promise<string> {
   return body.data.token;
 }
 
-/** POSTs with the cached API token; a token can expire between the check and the request, so retry once with a new one. */
-async function postWithToken<T>(apiUrl: string, path: string, body?: unknown): Promise<T> {
-  const post = async (refresh: boolean) =>
+/** Calls the API with the cached API token; a token can expire between the check and the request, so retry once with a new one. */
+async function sendWithToken<T>(
+  apiUrl: string,
+  path: string,
+  options: { method?: RequestOptions["method"]; body?: unknown } = {},
+): Promise<T> {
+  const send = async (refresh: boolean) =>
     requestJson<T>(apiUrl, path, {
-      method: "POST",
-      ...(body === undefined ? {} : { body }),
+      method: options.method ?? "POST",
+      ...(options.body === undefined ? {} : { body: options.body }),
       token: await getApiToken({ refresh }),
     });
   try {
-    return await post(false);
+    return await send(false);
   } catch (error) {
-    if (error instanceof ApiError && error.code === "UNAUTHENTICATED") return post(true);
+    if (error instanceof ApiError && error.code === "UNAUTHENTICATED") return send(true);
     throw error;
   }
+}
+
+function postWithToken<T>(apiUrl: string, path: string, body?: unknown): Promise<T> {
+  return sendWithToken<T>(apiUrl, path, { method: "POST", body });
 }
 
 export function createGeneration(apiUrl: string, body: NewGeneration): Promise<GenerationSummary> {
@@ -81,6 +94,58 @@ export function createGeneration(apiUrl: string, body: NewGeneration): Promise<G
 /** Starts a failed run again as a new run with the same inputs; resolves to the new run. */
 export function retryGeneration(apiUrl: string, id: string): Promise<GenerationSummary> {
   return postWithToken<GenerationSummary>(apiUrl, apiPaths.retryGeneration(id));
+}
+
+/** Saves a manual edit as a new version. */
+export function createVersion(
+  apiUrl: string,
+  runId: string,
+  body: { content: string; basedOnVersionId?: string },
+): Promise<PostVersion> {
+  return postWithToken<PostVersion>(apiUrl, apiPaths.versions(runId), body);
+}
+
+/** Queues the writer to improve a version from feedback; resolves to the new, queued version. */
+export function improveVersion(
+  apiUrl: string,
+  runId: string,
+  versionId: string,
+  feedback: string,
+): Promise<PostVersion> {
+  return postWithToken<PostVersion>(apiUrl, apiPaths.improveVersion(runId, versionId), { feedback });
+}
+
+/** Creates a share link (revoking the previous one). The token is only ever returned here. */
+export function createShare(apiUrl: string, runId: string): Promise<CreatedPostShare> {
+  return postWithToken<CreatedPostShare>(apiUrl, apiPaths.shares(runId));
+}
+
+export function revokeShare(apiUrl: string, runId: string, shareId: string): Promise<PostShare> {
+  return sendWithToken<PostShare>(apiUrl, apiPaths.share(runId, shareId), { method: "DELETE" });
+}
+
+export function setSuggestionResolved(
+  apiUrl: string,
+  runId: string,
+  suggestionId: string,
+  resolved: boolean,
+): Promise<PostSuggestion> {
+  return sendWithToken<PostSuggestion>(apiUrl, apiPaths.suggestion(runId, suggestionId), {
+    method: "PATCH",
+    body: { resolved },
+  });
+}
+
+/** Public: a visitor with a share link leaves a suggestion. No sign-in, so no token. */
+export function submitSuggestion(
+  apiUrl: string,
+  token: string,
+  body: CreateSuggestionBody,
+): Promise<{ createdAt: string }> {
+  return requestJson<{ createdAt: string }>(apiUrl, apiPaths.sharedSuggestions(token), {
+    method: "POST",
+    body,
+  });
 }
 
 export function generationEventsUrl(apiUrl: string, id: string): string {
