@@ -21,13 +21,14 @@ jobs:
   ping:
     name: Ping /health
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 6
     steps:
       - name: Call the API
         env:
           BACKEND_URL: ${{ vars.BACKEND_URL }}
         run: |
           if [[ -z "$BACKEND_URL" ]]; then echo "::error::Variable BACKEND_URL is not set."; exit 1; fi
-          # A cold start can take over a minute; allow for it and retry once on a gateway error.
-          curl -fsS --max-time 150 --retry 1 --retry-delay 10 -o /dev/null \
+          # A cold start takes over a minute, and meanwhile Render may answer 502 at once:
+          # keep retrying for up to 4 minutes.
+          curl -fsS --max-time 150 --retry 12 --retry-delay 15 --retry-max-time 240 -o /dev/null \
             -w "health %{http_code} in %{time_total}s\n" "${BACKEND_URL%/}/health"
