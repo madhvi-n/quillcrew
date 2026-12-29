@@ -142,15 +142,16 @@ service, a Postgres database and a Key Value (Redis) instance.
 **One-time setup**
 
 1. **Render:** add a registry credential named `ghcr` (GitHub username + a token with `read:packages`),
-   push the first tag so the image exists, then create a Blueprint from this repo. Fill in the secrets it
-   asks for (`GEMINI_API_KEY`, `TAVILY_API_KEY`, `AUTH_SECRET`, `CORS_ORIGINS` = the Vercel URL).
+   push the first tag so the image exists, then create the service, Postgres and Key Value
+   ([`render.yaml`](render.yaml) describes them; create them from it as a Blueprint or by hand). Set the
+   secrets (`GEMINI_API_KEY`, `TAVILY_API_KEY`, `AUTH_SECRET`, `CORS_ORIGINS` = the Vercel URL).
 2. **Vercel:** create a project with root directory `content-studio/apps/web` and turn off Git
    deployments (the workflow deploys). Set `AUTH_SECRET` (same value as Render), `AUTH_URL` (the Vercel
    URL), `AUTH_GITHUB_ID`/`AUTH_GITHUB_SECRET` from a GitHub OAuth app whose callback is
    `<vercel url>/api/auth/callback/github`, `PUBLIC_API_URL` and `API_INTERNAL_URL` (both the Render
    URL), plus the web settings from `content-studio/.env.example`.
 3. **GitHub → Settings → Secrets and variables → Actions:**
-   - secrets `RENDER_DEPLOY_HOOK_URL`, `RENDER_API_KEY`, `VERCEL_TOKEN`, `VERCEL_ORG_ID`,
+   - secrets `RENDER_API_KEY` (with Deploys permission), `VERCEL_TOKEN`, `VERCEL_ORG_ID`,
      `VERCEL_PROJECT_ID`
    - variables `RENDER_SERVICE_ID`, `BACKEND_URL`, `FRONTEND_URL`
 

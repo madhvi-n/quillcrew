@@ -2,7 +2,7 @@ name: Deploy backend
 
 # Push a version tag to release: git tag v0.1.0 && git push origin v0.1.0
 # The tag must match content-studio/package.json "version". Runs CI, builds the backend image
-# (API + worker + prompts), pushes it to GHCR as :<tag>, and tells Render to deploy that exact image.
+# (API + worker + prompts), pushes it to GHCR as :<tag>, and deploys that exact image on Render.
 # "Deploy frontend" starts when this workflow succeeds.
 
 on:
@@ -76,32 +76,22 @@ jobs:
       name: production
       url: ${{ vars.BACKEND_URL }}
     steps:
-      - name: Trigger the deploy
-        id: hook
-        env:
-          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
-          IMAGE: ${{ needs.build.outputs.image }}
-        run: |
-          if [[ -z "$HOOK" ]]; then echo "::error::Secret RENDER_DEPLOY_HOOK_URL is not set."; exit 1; fi
-          ENCODED="$(jq -rn --arg v "$IMAGE" '$v|@uri')"
-          RESPONSE="$(curl -fsS -X POST "${HOOK}&imgURL=${ENCODED}")"
-          DEPLOY_ID="$(echo "$RESPONSE" | jq -r '.deploy.id // empty')"
-          echo "Render deploy ${DEPLOY_ID:-(id not returned)} for ${IMAGE}"
-          echo "id=${DEPLOY_ID}" >> "$GITHUB_OUTPUT"
-
-      - name: Wait until it is live
-        if: steps.hook.outputs.id != ''
+      - name: Deploy the image and wait until it is live
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
           SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
-          DEPLOY_ID: ${{ steps.hook.outputs.id }}
+          IMAGE: ${{ needs.build.outputs.image }}
         run: |
           if [[ -z "$RENDER_API_KEY" || -z "$SERVICE_ID" ]]; then
-            echo "RENDER_API_KEY or RENDER_SERVICE_ID not set; not waiting for the deploy."; exit 0
+            echo "::error::Set secret RENDER_API_KEY and variable RENDER_SERVICE_ID."; exit 1
           fi
+          API="https://api.render.com/v1/services/${SERVICE_ID}/deploys"
+          AUTH="Authorization: Bearer ${RENDER_API_KEY}"
+          DEPLOY_ID="$(curl -fsS -X POST "$API" -H "$AUTH" -H "Content-Type: application/json" \
+            -d "$(jq -n --arg img "$IMAGE" '{imageUrl: $img}')" | jq -r '.id')"
+          echo "Render deploy ${DEPLOY_ID} for ${IMAGE}"
           for _ in $(seq 1 60); do
-            STATUS="$(curl -fsS -H "Authorization: Bearer ${RENDER_API_KEY}" \
-              "https://api.render.com/v1/services/${SERVICE_ID}/deploys/${DEPLOY_ID}" | jq -r '.status')"
+            STATUS="$(curl -fsS -H "$AUTH" "${API}/${DEPLOY_ID}" | jq -r '.status')"
             echo "status: ${STATUS}"
             case "$STATUS" in
               live) exit 0 ;;
