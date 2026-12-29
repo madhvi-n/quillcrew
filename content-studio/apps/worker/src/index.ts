@@ -1,4 +1,4 @@
-import { createGenerationRepository, createPrismaClient } from "@studio/db";
+import { createGenerationRepository, createPostVersionRepository, createPrismaClient } from "@studio/db";
 import {
   createChatClient,
   createPipeline,
@@ -6,12 +6,19 @@ import {
   PromptStore,
   type MemoryStore,
 } from "@studio/pipeline";
-import { describeError, type GenerationJobData } from "@studio/shared";
+import {
+  IMPROVE_VERSION_JOB_NAME,
+  describeError,
+  type GenerationJobData,
+  type ImproveVersionJobData,
+  type StudioJobData,
+} from "@studio/shared";
 import { onShutdown } from "@studio/shared/node";
-import { Worker } from "bullmq";
+import { Worker, type Job } from "bullmq";
 import { Redis } from "ioredis";
 import { pino } from "pino";
 import { loadConfig } from "./config";
+import { createImproveProcessor } from "./improve";
 import { createProcessor } from "./processor";
 
 const config = loadConfig();
@@ -30,6 +37,7 @@ const logger = pino({
 
 const prisma = createPrismaClient({ url: config.databaseUrl });
 const repo = createGenerationRepository(prisma);
+const versions = createPostVersionRepository(prisma);
 
 const prompts = new PromptStore(config.prompts.dir, { cache: config.prompts.cache });
 await prompts.load(config.prompts.defaultVersion); // Fail at boot if the prompts are broken.
@@ -84,14 +92,17 @@ const pipeline = createPipeline({
   },
 });
 
-const worker = new Worker<GenerationJobData>(
+const models = { agent: config.agent.model, judge: config.judge?.model ?? null };
+const processGeneration = createProcessor({ repo, pipeline, models, logger });
+const processImprovement = createImproveProcessor({ versions, pipeline, models, logger });
+
+/** Improvements (`improve-version`) share the queue with runs (`generate-post`); the job name says which. */
+const isImprovement = (job: Job<StudioJobData>): job is Job<ImproveVersionJobData> =>
+  job.name === IMPROVE_VERSION_JOB_NAME;
+
+const worker = new Worker<StudioJobData>(
   config.queue.name,
-  createProcessor({
-    repo,
-    pipeline,
-    models: { agent: config.agent.model, judge: config.judge?.model ?? null },
-    logger,
-  }),
+  (job) => (isImprovement(job) ? processImprovement(job) : processGeneration(job as Job<GenerationJobData>)),
   {
     // Workers block on Redis, so BullMQ requires maxRetriesPerRequest: null.
     connection: new Redis(config.redisUrl, { maxRetriesPerRequest: null }),
@@ -113,8 +124,15 @@ worker.on("error", (error) => logger.error({ err: error }, "Worker error"));
 // Safety net for jobs that died without reaching the processor's catch (e.g. stalled too often).
 worker.on("failed", (job, error) => {
   if (!job || job.attemptsMade < (job.opts.attempts ?? 1)) return;
+  const detail = describeError(error);
+  if (isImprovement(job)) {
+    versions
+      .fail(job.data.versionId, { code: "PIPELINE_ERROR", detail })
+      .catch((failError: unknown) => logger.error({ err: failError }, "Could not mark version failed"));
+    return;
+  }
   repo
-    .fail(job.data.generationId, { code: "PIPELINE_ERROR", step: null, detail: describeError(error) })
+    .fail((job.data as GenerationJobData).generationId, { code: "PIPELINE_ERROR", step: null, detail })
     .catch((failError: unknown) => logger.error({ err: failError }, "Could not mark generation failed"));
 });
 

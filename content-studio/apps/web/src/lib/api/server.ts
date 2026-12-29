@@ -6,8 +6,12 @@ import {
   type GenerationSummary,
   type Insights,
   type Page,
+  type PostShare,
+  type PostSuggestion,
+  type PostVersion,
   type PromptVersionDetail,
   type PromptVersionSummary,
+  type SharedPost,
 } from "@studio/shared";
 import { cache } from "react";
 import { auth } from "@/auth";
@@ -39,6 +43,14 @@ async function get<T>(path: string, query?: RequestOptions["query"]): Promise<T>
   });
 }
 
+/** For pages anyone may open (share links): no token, so nothing of the viewer's account is used. */
+async function getPublic<T>(path: string): Promise<T> {
+  return requestJson<T>(getConfig().internalApiUrl, path, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(SERVER_TIMEOUT_MS),
+  });
+}
+
 export interface GenerationFilters {
   status?: string;
   tone?: string;
@@ -55,7 +67,15 @@ export const serverApi = {
   generations: (filters: GenerationFilters) =>
     get<Page<GenerationSummary>>(apiPaths.generations(), { ...filters }),
   generation: cache((id: string) => get<GenerationDetail>(apiPaths.generation(id))),
+  versions: (id: string) => get<PostVersion[]>(apiPaths.versions(id)),
+  shares: (id: string) => get<PostShare[]>(apiPaths.shares(id)),
+  suggestions: (id: string) => get<PostSuggestion[]>(apiPaths.suggestions(id)),
   insights: cache(() => get<Insights>(apiPaths.insights(), { tz: getConfig().timeZone })),
   prompts: cache(() => get<PromptVersionSummary[]>(apiPaths.prompts())),
   promptVersion: cache((version: string) => get<PromptVersionDetail>(apiPaths.promptVersion(version))),
+};
+
+/** Pages that need no sign-in. */
+export const publicApi = {
+  sharedPost: cache((token: string) => getPublic<SharedPost>(apiPaths.sharedPost(token))),
 };

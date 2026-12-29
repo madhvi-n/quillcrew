@@ -17,6 +17,9 @@ describe("PromptStore (real prompts folder)", { skip: !existsSync(promptsDir) },
     assert.ok(bundle.pipeline.researchQueries.length > 0);
     assert.ok(bundle.tasks.writing.includes("$memory_context"));
     assert.ok(bundle.agents.writer.role.length > 0);
+    for (const placeholder of ["$current_post", "$feedback", "$research_insights"]) {
+      assert.ok(bundle.tasks.revision.includes(placeholder), `revision_task.md uses ${placeholder}`);
+    }
   });
 
   it("reports placeholders for each file", async () => {

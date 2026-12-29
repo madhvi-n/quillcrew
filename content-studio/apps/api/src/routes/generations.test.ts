@@ -3,8 +3,6 @@ import { randomUUID } from "node:crypto";
 import { after, before, beforeEach, describe, it } from "node:test";
 import type { GenerationRepository } from "@studio/db";
 import {
-  API_TOKEN_AUDIENCE,
-  API_TOKEN_ISSUER,
   API_TOKEN_QUERY_PARAM,
   GENERATION_JOB_NAME,
   STREAM_EVENTS,
@@ -18,27 +16,16 @@ import {
   type Page,
 } from "@studio/shared";
 import type { FastifyInstance, InjectOptions } from "fastify";
-import { SignJWT } from "jose";
 import { buildApp } from "../app";
-import type { ApiConfig } from "../config";
-import type { AppDeps } from "../deps";
 import { redactTokenInUrl } from "../lib/auth";
-
-const config: ApiConfig = {
-  nodeEnv: "test",
-  log: { level: "silent", pretty: false },
-  server: { host: "127.0.0.1", port: 0, trustProxy: false, corsOrigins: [], bodyLimit: 16_384 },
-  auth: { secret: "test-secret-that-is-at-least-32-characters-long" },
-  databaseUrl: "postgresql://unused",
-  redisUrl: "redis://unused",
-  queue: { name: "test", prefix: "test", attempts: 1, backoffMs: 0, keepCompleted: 0, keepFailed: 0 },
-  prompts: { dir: "/unused", defaultVersion: "v1", cache: false },
-  limits: { topicMaxLength: 50, searchMaxLength: 200, pageSizeDefault: 20, pageSizeMax: 100 },
-  rateLimit: { max: 1_000, windowMs: 60_000 },
-  sse: { heartbeatMs: 15_000, retryMs: 3_000 },
-  insights: { trendDays: 30, defaultTimeZone: "UTC" },
-  shutdownTimeoutMs: 1_000,
-};
+import {
+  fakeQueue,
+  fakeStore,
+  fakeUsers,
+  mintToken,
+  testConfig as config,
+  testPrompts as prompts,
+} from "../test-support";
 
 function detailOf(summary: GenerationSummary): GenerationDetail {
   return {
@@ -58,37 +45,6 @@ function detailOf(summary: GenerationSummary): GenerationDetail {
 
 const ALICE = "alice@example.com";
 const BOB = "bob@example.com";
-
-/** Mints a token the way the web app does (lib/api-token.ts there). */
-function mintToken(
-  email: string,
-  overrides: { secret?: string; expiresIn?: string | number; audience?: string } = {},
-): Promise<string> {
-  return new SignJWT({ name: email.split("@")[0] ?? null })
-    .setProtectedHeader({ alg: "HS256" })
-    .setSubject(email)
-    .setIssuer(API_TOKEN_ISSUER)
-    .setAudience(overrides.audience ?? API_TOKEN_AUDIENCE)
-    .setIssuedAt()
-    .setExpirationTime(overrides.expiresIn ?? "5m")
-    .sign(new TextEncoder().encode(overrides.secret ?? config.auth.secret));
-}
-
-/** In-memory users table: one id per email, like the upsert in @studio/db. */
-function fakeUsers() {
-  const ids = new Map<string, string>();
-  const upserts: string[] = [];
-  const users: AppDeps["users"] = {
-    async upsertByEmail({ email, name }) {
-      upserts.push(email);
-      let id = ids.get(email);
-      if (!id) ids.set(email, (id = randomUUID()));
-      return { id, email, name: name ?? null };
-    },
-  };
-  return { users, ids, upserts };
-}
-
 /** In-memory stand-in for the Prisma repository: only what the generation routes call. */
 function fakeRepo() {
   const rows = new Map<string, GenerationDetail>();
@@ -131,26 +87,6 @@ function fakeRepo() {
   return { repo: repo as unknown as GenerationRepository, rows, owners, failures, listCalls };
 }
 
-function fakeQueue() {
-  const added: { name: string; data: unknown; opts: unknown }[] = [];
-  let down = false;
-  const queue: AppDeps["queue"] = {
-    add: (async (name: string, data: unknown, opts: unknown) => {
-      if (down) throw new Error("Connection is closed.");
-      added.push({ name, data, opts });
-      return {};
-    }) as unknown as AppDeps["queue"]["add"],
-  };
-  return { queue, added, setDown: (value: boolean) => (down = value) };
-}
-
-const prompts: AppDeps["prompts"] = {
-  listVersions: async () => ["v1"],
-  hasVersion: async (version) => version === "v1",
-  listFiles: async () => [],
-  readFiles: async () => [],
-};
-
 describe("generation routes", () => {
   let app: FastifyInstance;
   let repoState: ReturnType<typeof fakeRepo>;
@@ -168,6 +104,9 @@ describe("generation routes", () => {
       config,
       repo: repoState.repo,
       users: userState.users,
+      // Versions and share links have their own tests (versions.test.ts, shares.test.ts).
+      versions: fakeStore().versions,
+      shares: fakeStore().shares,
       queue: queueState.queue,
       hub: { subscribe: () => () => {} },
       prompts,

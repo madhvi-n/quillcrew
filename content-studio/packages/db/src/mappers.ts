@@ -1,4 +1,4 @@
-import type { $Enums, Generation, Prisma } from "@prisma/client";
+import type { $Enums, Generation, PostVersion as PostVersionRow, Prisma } from "@prisma/client";
 import {
   PIPELINE_STEPS,
   isOneOf,
@@ -11,6 +11,8 @@ import {
   type PipelineIssueCode,
   type PipelineStep,
   type PostData,
+  type PostVersion,
+  type PostVersionSource,
   type ResearchData,
   type ValidationData,
 } from "@studio/shared";
@@ -19,8 +21,10 @@ import {
 type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 const statusesMatch: Same<$Enums.GenerationStatus, GenerationStatus> = true;
 const sourcesMatch: Same<$Enums.GenerationSource, GenerationSource> = true;
+const versionSourcesMatch: Same<$Enums.PostVersionSource, PostVersionSource> = true;
 void statusesMatch;
 void sourcesMatch;
+void versionSourcesMatch;
 
 /** Columns a list row needs. Leaves the JSON blobs out of list queries. */
 export const summarySelect = {
@@ -91,5 +95,32 @@ export function toDetail(row: Generation): GenerationDetail {
         }
       : null,
     startedAt: row.startedAt?.toISOString() ?? null,
+  };
+}
+
+export function toPostVersion(row: PostVersionRow): PostVersion {
+  return {
+    id: row.id,
+    generationId: row.generationId,
+    number: row.number,
+    source: row.source,
+    status: row.status,
+    content: row.content,
+    hook: row.hook,
+    wordCount: row.wordCount,
+    feedback: row.feedback,
+    basedOnVersionId: row.basedOnVersionId,
+    validatorScore: row.validatorScore,
+    judgeScore: row.judgeScore,
+    validation: fromJson<ValidationData>(row.validation),
+    judge: fromJson<JudgeData>(row.judge),
+    issues: fromJson<PipelineIssue[]>(row.issues) ?? [],
+    failure: row.failureCode
+      ? { code: row.failureCode as PipelineIssueCode, detail: row.failureDetail }
+      : null,
+    agentModel: row.agentModel,
+    judgeModel: row.judgeModel,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
   };
 }

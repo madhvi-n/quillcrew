@@ -2,12 +2,14 @@ import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server
 import createMiddleware from "next-intl/middleware";
 import { auth, SIGN_IN_PATH } from "./auth";
 import { routing } from "./i18n/routing";
+import { isSharedPagePath } from "./lib/share";
 
 /** Picks the locale (URL prefix, cookie, then Accept-Language) and redirects bare paths to it. */
 const intl = createMiddleware(routing);
 
-/** Pages a signed-out visitor may open (without the locale prefix). */
+/** Pages a signed-out visitor may open (without the locale prefix): sign-in and share links. */
 const PUBLIC_PATHS = new Set([SIGN_IN_PATH]);
+const isPublicPath = (path: string) => PUBLIC_PATHS.has(path) || isSharedPagePath(path);
 
 /** Splits `/fr/history` into the locale prefix and the page path. */
 function splitLocale(pathname: string): { prefix: string; path: string } {
@@ -20,13 +22,14 @@ function splitLocale(pathname: string): { prefix: string; path: string } {
 
 /**
  * Auth first, then locale routing: a signed-out visitor to any page except
- * sign-in is sent to sign-in, with `callbackUrl` pointing back to the page.
+ * sign-in and share links (/s/<token>) is sent to sign-in, with `callbackUrl`
+ * pointing back to the page.
  * Auth.js's own routes (/api/auth/*) and static files never reach this.
  */
 const withAuth = auth((request) => {
   const { pathname, search } = request.nextUrl;
   const { prefix, path } = splitLocale(pathname);
-  if (!request.auth && !PUBLIC_PATHS.has(path)) {
+  if (!request.auth && !isPublicPath(path)) {
     const signIn = new URL(`${prefix}${SIGN_IN_PATH}`, request.nextUrl.origin);
     signIn.searchParams.set("callbackUrl", `${pathname}${search}`);
     return NextResponse.redirect(signIn);

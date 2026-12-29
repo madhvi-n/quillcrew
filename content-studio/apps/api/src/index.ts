@@ -1,6 +1,12 @@
-import { createGenerationRepository, createPrismaClient, createUserRepository } from "@studio/db";
+import {
+  createGenerationRepository,
+  createPostVersionRepository,
+  createPrismaClient,
+  createShareRepository,
+  createUserRepository,
+} from "@studio/db";
 import { PromptStore } from "@studio/pipeline/prompts";
-import type { GenerationJobData } from "@studio/shared";
+import type { StudioJobData } from "@studio/shared";
 import { onShutdown } from "@studio/shared/node";
 import { Queue } from "bullmq";
 import { buildApp } from "./app";
@@ -13,13 +19,15 @@ const config = loadConfig();
 const prisma = createPrismaClient({ url: config.databaseUrl });
 const repo = createGenerationRepository(prisma);
 const users = createUserRepository(prisma);
+const versions = createPostVersionRepository(prisma);
+const shares = createShareRepository(prisma);
 
 const prompts = new PromptStore(config.prompts.dir, { cache: config.prompts.cache });
 // Fail at boot, not on the first request, if the default prompts are missing or invalid.
 await prompts.load(config.prompts.defaultVersion);
 
 const redis = await connectCommandRedis(config.redisUrl);
-const queue = new Queue<GenerationJobData>(config.queue.name, {
+const queue = new Queue<StudioJobData>(config.queue.name, {
   connection: redis,
   prefix: config.queue.prefix,
   defaultJobOptions: {
@@ -36,7 +44,18 @@ const hub = await GenerationEventHub.connect({
   connection: createBlockingRedis(config.redisUrl),
 });
 
-const app = await buildApp({ config, repo, users, queue, hub, prompts, redis, rateLimitRedis: redis });
+const app = await buildApp({
+  config,
+  repo,
+  users,
+  versions,
+  shares,
+  queue,
+  hub,
+  prompts,
+  redis,
+  rateLimitRedis: redis,
+});
 app.addHook("onClose", async () => {
   await hub.close();
   await queue.close();

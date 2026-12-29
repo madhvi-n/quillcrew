@@ -21,6 +21,7 @@ import {
   type ValidationData,
 } from "@studio/shared";
 import { summarySelect, toDetail, toJson, toSummary } from "./mappers";
+import { generatedVersionData } from "./versions";
 
 export interface CreateGenerationInput {
   /** Owner of the run. */
@@ -220,23 +221,34 @@ export function createGenerationRepository(prisma: PrismaClient) {
       await prisma.generation.update({ where: { id }, data });
     },
 
-    /** The pipeline's memory node: one atomic write that makes the run visible to memory. */
+    /**
+     * The pipeline's memory node: one transaction that makes the run visible to memory and
+     * creates its post's version 1 (a retried job finds version 1 already there).
+     */
     async complete(id: string, result: CompletedResult): Promise<void> {
-      await prisma.generation.update({
-        where: { id },
-        data: {
-          status: GenerationStatus.SUCCEEDED,
-          research: toJson(result.research),
-          post: toJson(result.post),
-          postContent: result.post.content,
-          hook: result.post.hook,
-          validation: toJson(result.validation),
-          validatorScore: result.validation.score,
-          judge: toJson(result.judge),
-          judgeScore: result.judge.overall,
-          issues: toJson(result.issues),
-          finishedAt: new Date(),
-        },
+      await prisma.$transaction(async (tx) => {
+        const run = await tx.generation.update({
+          where: { id },
+          data: {
+            status: GenerationStatus.SUCCEEDED,
+            research: toJson(result.research),
+            post: toJson(result.post),
+            postContent: result.post.content,
+            hook: result.post.hook,
+            validation: toJson(result.validation),
+            validatorScore: result.validation.score,
+            judge: toJson(result.judge),
+            judgeScore: result.judge.overall,
+            issues: toJson(result.issues),
+            finishedAt: new Date(),
+          },
+          select: { userId: true, agentModel: true, judgeModel: true },
+        });
+        await tx.postVersion.upsert({
+          where: { generationId_number: { generationId: id, number: 1 } },
+          create: generatedVersionData({ generationId: id, ...run, ...result }),
+          update: {},
+        });
       });
     },
 

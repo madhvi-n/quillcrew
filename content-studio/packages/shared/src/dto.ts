@@ -8,6 +8,7 @@ import type {
   JudgeCriterion,
   PipelineStep,
   PostType,
+  PostVersionSource,
   PromptFileKind,
   Tone,
 } from "./catalog";
@@ -122,6 +123,71 @@ export interface StreamEndEvent {
 export interface Page<T> {
   items: T[];
   nextCursor: string | null;
+}
+
+/* ── Post versions and share links ────────────────────────────────────── */
+
+export interface PostVersionFailure {
+  code: PipelineIssueCode;
+  detail: string | null;
+}
+
+/** One version of a successful run's post. Version 1 is the run's own post. */
+export interface PostVersion {
+  id: string;
+  generationId: string;
+  number: number;
+  source: PostVersionSource;
+  status: GenerationStatus;
+  /** Null while an improvement is queued or running, or when it failed. */
+  content: string | null;
+  hook: string | null;
+  wordCount: number | null;
+  /** The author's instruction (IMPROVED only). */
+  feedback: string | null;
+  basedOnVersionId: string | null;
+  validatorScore: number | null;
+  judgeScore: number | null;
+  validation: ValidationData | null;
+  judge: JudgeData | null;
+  issues: PipelineIssue[];
+  failure: PostVersionFailure | null;
+  agentModel: string | null;
+  judgeModel: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A share link as its owner sees it. The token itself is never stored, so it is not here. */
+export interface PostShare {
+  id: string;
+  createdAt: string;
+  revokedAt: string | null;
+}
+
+/** Returned once, when the link is created: `token` goes in the public URL (/s/<token>). */
+export interface CreatedPostShare extends PostShare {
+  token: string;
+}
+
+export interface PostSuggestion {
+  id: string;
+  /** The version the visitor was shown, if it still exists. */
+  versionId: string | null;
+  versionNumber: number | null;
+  authorName: string | null;
+  body: string;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+/** What a share link shows: no owner details, scores or research. */
+export interface SharedPost {
+  topic: string;
+  tone: Tone | (string & {});
+  postType: PostType | (string & {});
+  /** The latest successful version. */
+  version: { number: number; content: string } | null;
 }
 
 /* ── Catalog / insights / prompts ─────────────────────────────────────────── */

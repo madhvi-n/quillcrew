@@ -40,13 +40,15 @@ export function createUserRepository(prisma: PrismaClient) {
       });
     },
 
-    /** Moves every run from one user to another. Returns how many moved. */
+    /** Moves every run (with its post versions and share links) from one user to another. Returns how many runs moved. */
     async transferGenerations(fromUserId: string, toUserId: string): Promise<number> {
-      const { count } = await prisma.generation.updateMany({
-        where: { userId: fromUserId },
-        data: { userId: toUserId },
-      });
-      return count;
+      const move = { where: { userId: fromUserId }, data: { userId: toUserId } };
+      const [runs] = await prisma.$transaction([
+        prisma.generation.updateMany(move),
+        prisma.postVersion.updateMany(move),
+        prisma.postShare.updateMany(move),
+      ]);
+      return runs.count;
     },
   };
 }

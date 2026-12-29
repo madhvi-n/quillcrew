@@ -7,6 +7,7 @@ import {
   DEFAULT_POST_TYPE,
   DEFAULT_TONE,
   GENERATION_STATUSES,
+  POST_LIMITS,
   POST_TYPES,
   PROMPT_VERSION_PATTERN,
   TONES,
@@ -56,3 +57,37 @@ export type ListGenerationsQuery = z.output<ReturnType<typeof createListGenerati
 export const insightsQuerySchema = z.object({
   tz: optionalParam(z.string().refine(isValidTimeZone, { message: "Unknown IANA time zone" })),
 });
+
+/* ── Post versions and share links ────────────────────────────────────── */
+
+export const versionParamsSchema = z.object({ id: generationIdSchema, versionId: z.uuid() });
+export const shareParamsSchema = z.object({ id: generationIdSchema, shareId: z.uuid() });
+export const suggestionParamsSchema = z.object({ id: generationIdSchema, suggestionId: z.uuid() });
+
+/** Share tokens are 32 random bytes in base64url (43 characters). */
+export const SHARE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+export const shareTokenParamsSchema = z.object({ token: z.string().regex(SHARE_TOKEN_PATTERN) });
+
+export const createVersionBodySchema = z.object({
+  content: z.string().trim().min(1).max(POST_LIMITS.postMaxLength),
+  basedOnVersionId: z.uuid().optional(),
+});
+export type CreateVersionBody = z.output<typeof createVersionBodySchema>;
+
+export const improveVersionBodySchema = z.object({
+  feedback: z.string().trim().min(1).max(POST_LIMITS.feedbackMaxLength),
+});
+export type ImproveVersionBody = z.output<typeof improveVersionBodySchema>;
+
+export const updateSuggestionBodySchema = z.object({ resolved: z.boolean() });
+export type UpdateSuggestionBody = z.output<typeof updateSuggestionBodySchema>;
+
+export const createSuggestionBodySchema = z.object({
+  /** Blank means anonymous. */
+  authorName: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.string().trim().max(POST_LIMITS.authorNameMaxLength).optional(),
+  ),
+  body: z.string().trim().min(1).max(POST_LIMITS.suggestionMaxLength),
+});
+export type CreateSuggestionBody = z.output<typeof createSuggestionBodySchema>;
