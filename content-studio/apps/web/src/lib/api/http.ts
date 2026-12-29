@@ -60,6 +60,10 @@ export async function requestJson<T>(
   const body = (await response.json().catch(() => null)) as ApiSuccess<T> | ApiErrorBody | null;
   if (response.ok && body && "data" in body) return body.data;
   const error = body && "error" in body ? body.error : null;
+  // A gateway error without our envelope comes from the host, e.g. while the API is still starting.
+  if (!error && response.status >= 502 && response.status <= 504) {
+    throw new ApiError(API_UNREACHABLE, response.status, response.statusText);
+  }
   throw new ApiError(
     error?.code ?? "INTERNAL_ERROR",
     response.status,

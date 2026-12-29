@@ -276,12 +276,20 @@
     "QUEUE_UNAVAILABLE": "The job queue is unavailable. Check that Redis and the worker are running.",
     "SERVICE_UNAVAILABLE": "A service is unavailable. Try again shortly.",
     "INTERNAL_ERROR": "The server hit an unexpected error.",
-    "API_UNREACHABLE": "Can't reach the QuillCrew API. Check that it is running.",
+    "API_UNREACHABLE": "Can't reach the QuillCrew API yet. If it was asleep, it can take up to a minute to start; this page will load as soon as it's up.",
     "topicField": "Enter a topic of up to {max, number} characters."
   },
   "notFound": {
     "title": "Page not found",
     "body": "That page doesn't exist, or the run was removed.",
     "home": "Go to Generate"
+  },
+  "apiStatus": {
+    "wakingTitle": "Waking up the API…",
+    "wakingBody": "It runs on free hosting that sleeps after 15 minutes without visitors, so the first load can take up to a minute. This page updates by itself.",
+    "errorWhileWaking": "The page couldn't load because the API is still starting. It will retry automatically as soon as the API is up.",
+    "downTitle": "The API isn't responding.",
+    "downBody": "It may be restarting or down. Try again in a minute.",
+    "retry": "Try again"
   }
 }

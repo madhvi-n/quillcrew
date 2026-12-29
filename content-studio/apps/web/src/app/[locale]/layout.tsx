@@ -5,9 +5,11 @@ import { hasLocale, NextIntlClientProvider } from "next-intl";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import type { ReactNode } from "react";
 import { auth } from "@/auth";
+import { ApiStatusProvider } from "@/components/ApiStatus";
 import { AppShell } from "@/components/AppShell";
 import { textDirection } from "@/i18n/direction";
 import { routing } from "@/i18n/routing";
+import { getConfig } from "@/lib/config";
 import "@/styles/globals.css";
 
 const display = Bricolage_Grotesque({ subsets: ["latin"], variable: "--font-display", display: "swap" });
@@ -53,7 +55,9 @@ export default async function LocaleLayout({ children, params }: LayoutProps) {
     >
       <body>
         <NextIntlClientProvider>
-          <AppShell user={session?.user ?? null}>{children}</AppShell>
+          <ApiStatusProvider apiUrl={getConfig().publicApiUrl}>
+            <AppShell user={session?.user ?? null}>{children}</AppShell>
+          </ApiStatusProvider>
         </NextIntlClientProvider>
       </body>
     </html>

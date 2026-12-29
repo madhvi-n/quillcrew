@@ -2,6 +2,7 @@ import type { User } from "next-auth";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { Link } from "@/i18n/navigation";
+import { ApiStatusBanner } from "./ApiStatus";
 import { NavLinks } from "./NavLinks";
 import { UserMenu } from "./UserMenu";
 
@@ -34,6 +35,7 @@ export function AppShell({ children, user }: { children: ReactNode; user: User |
         </div>
       </header>
       <main id="main" className="main" tabIndex={-1}>
+        <ApiStatusBanner />
         {children}
       </main>
     </>

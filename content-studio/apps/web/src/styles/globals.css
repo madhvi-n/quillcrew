@@ -870,3 +870,41 @@ textarea {
 .sign-in-button {
   inline-size: 100%;
 }
+
+/* ── API status banner (free-tier API waking up) ─────────────────────── */
+.api-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-block-end: var(--gap);
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
+  border-radius: var(--radius);
+  background: var(--warn-soft);
+}
+.api-banner > span:last-of-type {
+  flex: 1 1 280px;
+}
+.api-banner-down {
+  border-color: color-mix(in srgb, var(--bad) 40%, transparent);
+  background: var(--bad-soft);
+}
+.api-banner-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warn);
+  animation: api-pulse 1.2s ease-in-out infinite;
+}
+@keyframes api-pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .api-banner-dot {
+    animation: none;
+  }
+}

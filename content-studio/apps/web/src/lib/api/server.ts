@@ -23,10 +23,17 @@ const apiToken = cache(async (): Promise<string> => {
   return token.token;
 });
 
+/**
+ * Server renders stop waiting after this long. A cold API can take a minute to start; the page then
+ * shows API_UNREACHABLE and the browser-side API status check re-renders it once the API is up.
+ */
+const SERVER_TIMEOUT_MS = 15_000;
+
 async function get<T>(path: string, query?: RequestOptions["query"]): Promise<T> {
   // Live data: never cached by Next.js.
   return requestJson<T>(getConfig().internalApiUrl, path, {
     cache: "no-store",
+    signal: AbortSignal.timeout(SERVER_TIMEOUT_MS),
     token: await apiToken(),
     ...(query ? { query } : {}),
   });
