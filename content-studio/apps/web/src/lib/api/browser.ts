@@ -58,20 +58,29 @@ async function fetchApiToken(): Promise<string> {
   return body.data.token;
 }
 
-export async function createGeneration(apiUrl: string, body: NewGeneration): Promise<GenerationSummary> {
+/** POSTs with the cached API token; a token can expire between the check and the request, so retry once with a new one. */
+async function postWithToken<T>(apiUrl: string, path: string, body?: unknown): Promise<T> {
   const post = async (refresh: boolean) =>
-    requestJson<GenerationSummary>(apiUrl, apiPaths.generations(), {
+    requestJson<T>(apiUrl, path, {
       method: "POST",
-      body,
+      ...(body === undefined ? {} : { body }),
       token: await getApiToken({ refresh }),
     });
   try {
     return await post(false);
   } catch (error) {
-    // A cached token can expire between the check and the request: retry once with a new one.
     if (error instanceof ApiError && error.code === "UNAUTHENTICATED") return post(true);
     throw error;
   }
+}
+
+export function createGeneration(apiUrl: string, body: NewGeneration): Promise<GenerationSummary> {
+  return postWithToken<GenerationSummary>(apiUrl, apiPaths.generations(), body);
+}
+
+/** Starts a failed run again as a new run with the same inputs; resolves to the new run. */
+export function retryGeneration(apiUrl: string, id: string): Promise<GenerationSummary> {
+  return postWithToken<GenerationSummary>(apiUrl, apiPaths.retryGeneration(id));
 }
 
 export function generationEventsUrl(apiUrl: string, id: string): string {

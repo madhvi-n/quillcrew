@@ -6,11 +6,13 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import { GenerationResult } from "@/components/GenerationResult";
 import { ErrorNotice } from "@/components/Notice";
 import { PageHeader } from "@/components/PageHeader";
+import { RetryRunButton } from "@/components/RetryRunButton";
 import { StatusBadge } from "@/components/StatusBadge";
 import { StepTimeline } from "@/components/StepTimeline";
 import { Link } from "@/i18n/navigation";
 import { attempt } from "@/lib/api/http";
 import { serverApi } from "@/lib/api/server";
+import { getConfig } from "@/lib/config";
 import { UI } from "@/lib/ui";
 
 interface DetailProps {
@@ -90,6 +92,7 @@ export default async function GenerationDetailPage({ params }: DetailProps) {
           <Link href={{ pathname: "/generate", query: { run: run.id } }}>{t("detail.watchLive")}</Link>
         </p>
       )}
+      {run.status === "FAILED" && <RetryRunButton apiUrl={getConfig().publicApiUrl} runId={run.id} />}
       <StepTimeline generation={run} />
       <GenerationResult generation={run} />
     </div>

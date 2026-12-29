@@ -11,9 +11,11 @@ import {
   type GenerationDetail,
   type GenerationSummary,
   type Page,
+  type PostType,
   type StreamEndEvent,
+  type Tone,
 } from "@studio/shared";
-import type { FastifyPluginAsync } from "fastify";
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import type { AppDeps } from "../deps";
 import { requireUser } from "../lib/auth";
 import { AppError, notFound } from "../lib/errors";
@@ -24,46 +26,88 @@ export function generationRoutes({ config, repo, queue, hub, prompts }: AppDeps)
   const createBody = createGenerationBodySchema(config.limits);
   const listQuery = createListGenerationsQuerySchema(config.limits);
 
+  const postRateLimit = { rateLimit: { max: config.rateLimit.max, timeWindow: config.rateLimit.windowMs } };
+
+  /** Creates the row and queues it; a run that can't be queued is marked failed and reported as 503. */
+  async function startGeneration(
+    request: FastifyRequest,
+    input: { userId: string; topic: string; tone: Tone; postType: PostType; promptVersion: string },
+  ): Promise<GenerationSummary> {
+    if (!(await prompts.hasVersion(input.promptVersion))) {
+      throw new AppError(
+        "PROMPT_VERSION_NOT_FOUND",
+        422,
+        `Prompt version "${input.promptVersion}" does not exist`,
+      );
+    }
+    const generation = await repo.create(input);
+    try {
+      // jobId = row id makes enqueueing idempotent and links queue events to the row.
+      await queue.add(GENERATION_JOB_NAME, { generationId: generation.id }, { jobId: generation.id });
+    } catch (error) {
+      request.log.error({ err: error, generationId: generation.id }, "Could not enqueue generation");
+      await repo
+        .fail(generation.id, { code: "ENQUEUE_FAILED", step: null, detail: describeError(error) })
+        .catch((failError: unknown) =>
+          request.log.error({ err: failError }, "Could not mark generation failed"),
+        );
+      throw new AppError("QUEUE_UNAVAILABLE", 503, "The job queue is unavailable; try again shortly");
+    }
+    return generation;
+  }
+
+  function accepted(reply: FastifyReply, generation: GenerationSummary) {
+    const payload: ApiSuccess<GenerationSummary> = { data: generation };
+    return reply.code(202).header("location", apiPaths.generation(generation.id)).send(payload);
+  }
+
   return async (app) => {
-    app.post(
-      "/generations",
-      { config: { rateLimit: { max: config.rateLimit.max, timeWindow: config.rateLimit.windowMs } } },
-      async (request, reply) => {
-        const user = requireUser(request);
-        const body = createBody.parse(request.body);
-        const promptVersion = body.promptVersion ?? config.prompts.defaultVersion;
-        if (!(await prompts.hasVersion(promptVersion))) {
-          throw new AppError(
-            "PROMPT_VERSION_NOT_FOUND",
-            422,
-            `Prompt version "${promptVersion}" does not exist`,
-          );
-        }
+    app.post("/generations", { config: postRateLimit }, async (request, reply) => {
+      const user = requireUser(request);
+      const body = createBody.parse(request.body);
+      const generation = await startGeneration(request, {
+        userId: user.id,
+        topic: body.topic,
+        tone: body.tone,
+        postType: body.postType,
+        promptVersion: body.promptVersion ?? config.prompts.defaultVersion,
+      });
+      return accepted(reply, generation);
+    });
 
-        const generation = await repo.create({
-          userId: user.id,
-          topic: body.topic,
-          tone: body.tone,
-          postType: body.postType,
-          promptVersion,
-        });
-        try {
-          // jobId = row id makes enqueueing idempotent and links queue events to the row.
-          await queue.add(GENERATION_JOB_NAME, { generationId: generation.id }, { jobId: generation.id });
-        } catch (error) {
-          request.log.error({ err: error, generationId: generation.id }, "Could not enqueue generation");
-          await repo
-            .fail(generation.id, { code: "ENQUEUE_FAILED", step: null, detail: describeError(error) })
-            .catch((failError: unknown) =>
-              request.log.error({ err: failError }, "Could not mark generation failed"),
-            );
-          throw new AppError("QUEUE_UNAVAILABLE", 503, "The job queue is unavailable; try again shortly");
-        }
-
-        const payload: ApiSuccess<GenerationSummary> = { data: generation };
-        return reply.code(202).header("location", apiPaths.generation(generation.id)).send(payload);
-      },
-    );
+    /**
+     * Starts a failed run again as a NEW run with the same inputs, so the failure stays in the
+     * history and enqueueing stays idempotent (jobId = the new row id). Successful or unfinished
+     * runs can't be retried (409 NOT_RETRYABLE): that would only spend credits.
+     */
+    app.post("/generations/:id/retry", { config: postRateLimit }, async (request, reply) => {
+      const user = requireUser(request);
+      const { id } = generationParamsSchema.parse(request.params);
+      const original = await repo.findById(id, { userId: user.id });
+      if (!original) throw notFound("Generation");
+      if (original.status !== "FAILED") {
+        throw new AppError(
+          "NOT_RETRYABLE",
+          409,
+          `Only failed runs can be started again (this one is ${original.status})`,
+        );
+      }
+      // Same rules as a new request: imported runs may hold a tone or post type we no longer offer.
+      const inputs = createBody.parse({
+        topic: original.topic,
+        tone: original.tone,
+        postType: original.postType,
+        promptVersion: original.promptVersion,
+      });
+      const generation = await startGeneration(request, {
+        userId: user.id,
+        topic: inputs.topic,
+        tone: inputs.tone,
+        postType: inputs.postType,
+        promptVersion: inputs.promptVersion ?? original.promptVersion,
+      });
+      return accepted(reply, generation);
+    });
 
     // Every read is scoped to the caller: another user's run is a 404, never a 403.
     app.get("/generations", async (request): Promise<ApiSuccess<Page<GenerationSummary>>> => {

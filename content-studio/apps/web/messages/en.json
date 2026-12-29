@@ -214,7 +214,11 @@
     "duration": "Duration",
     "inProgress": "This run is still in progress.",
     "watchLive": "Watch it live",
-    "back": "Back to history"
+    "back": "Back to history",
+    "retryTitle": "This run failed",
+    "retryBody": "Start it again with the same topic, tone, post type and prompt version. This creates a new run; this one stays in your history.",
+    "retryButton": "Run again",
+    "retryStarting": "Starting…"
   },
   "insights": {
     "title": "Insights",
@@ -277,7 +281,8 @@
     "SERVICE_UNAVAILABLE": "A service is unavailable. Try again shortly.",
     "INTERNAL_ERROR": "The server hit an unexpected error.",
     "API_UNREACHABLE": "Can't reach the QuillCrew API yet. If it was asleep, it can take up to a minute to start; this page will load as soon as it's up.",
-    "topicField": "Enter a topic of up to {max, number} characters."
+    "topicField": "Enter a topic of up to {max, number} characters.",
+    "NOT_RETRYABLE": "Only failed runs can be started again."
   },
   "notFound": {
     "title": "Page not found",
