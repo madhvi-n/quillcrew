@@ -124,16 +124,21 @@ typecheck, tests) and `ruff` plus `pytest` in `python-cli/`.
 
 ## Deploy
 
-Releases are tagged `vX.Y.Z` and must match `content-studio/package.json` `version`:
+To release, merge a pull request that bumps `content-studio/package.json` `version`:
 
 ```bash
-git tag v0.1.0 && git push origin v0.1.0
+npm version 0.2.0 --no-git-tag-version --prefix content-studio   # then open a PR and merge it
 ```
+
+When the bump lands on `main`, [`release.yml`](.github/workflows/release.yml) tags the merge commit
+`vX.Y.Z` and deploys it, backend first, then frontend. Running **Release** by hand from the Actions
+tab deploys the current version again. Pushing a `vX.Y.Z` tag yourself still works too.
 
 | Workflow | What it does |
 | --- | --- |
+| [`release.yml`](.github/workflows/release.yml) | On a version bump on `main`: creates the `vX.Y.Z` tag if it is new, then calls the two deploy workflows in order. |
 | [`deploy-backend.yml`](.github/workflows/deploy-backend.yml) | Runs CI, builds one backend image (API + worker + prompts, [`backend.Dockerfile`](content-studio/deploy/backend.Dockerfile)), pushes `ghcr.io/madhvi-n/quillcrew-backend:<tag>`, deploys that image to **Render** and waits until it is live. |
-| [`deploy-frontend.yml`](.github/workflows/deploy-frontend.yml) | Starts when the backend deploy succeeds; builds `content-studio/apps/web` with the Vercel CLI and deploys it to **Vercel** production, labelled with the tag. |
+| [`deploy-frontend.yml`](.github/workflows/deploy-frontend.yml) | Runs after the backend is live; builds `content-studio/apps/web` with the Vercel CLI and deploys it to **Vercel** production, labelled with the tag. |
 
 The API and worker share one container because Render's free tier has no background workers;
 migrations run when it starts. [`render.yaml`](render.yaml) is a Render Blueprint that creates the
