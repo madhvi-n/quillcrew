@@ -1,0 +1,33 @@
+name: Keep API awake
+
+# Render's free tier puts the API to sleep after 15 minutes without requests, and waking it takes
+# up to a minute. Calling /health every 10 minutes keeps it awake. Actions minutes are free for
+# public repos; one service running all month fits in Render's 750 free instance hours.
+# Scheduled runs can start a few minutes late, so the web app still shows a "waking up" banner if
+# the API is asleep.
+
+on:
+  schedule:
+    - cron: "7-59/10 * * * *" # minute 7, 17, … 57: off the top of the hour, when GitHub is busiest
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: keep-awake
+  cancel-in-progress: true
+
+jobs:
+  ping:
+    name: Ping /health
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call the API
+        env:
+          BACKEND_URL: ${{ vars.BACKEND_URL }}
+        run: |
+          if [[ -z "$BACKEND_URL" ]]; then echo "::error::Variable BACKEND_URL is not set."; exit 1; fi
+          # A cold start can take over a minute; allow for it and retry once on a gateway error.
+          curl -fsS --max-time 150 --retry 1 --retry-delay 10 -o /dev/null \
+            -w "health %{http_code} in %{time_total}s\n" "${BACKEND_URL%/}/health"

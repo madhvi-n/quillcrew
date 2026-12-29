@@ -160,8 +160,10 @@ service, a Postgres database and a Key Value (Redis) instance.
      `VERCEL_PROJECT_ID`
    - variables `RENDER_SERVICE_ID`, `BACKEND_URL`, `FRONTEND_URL`
 
-Free-tier notes: the Render service sleeps after 15 minutes idle (the first request takes about a
-minute), and Render deletes free Postgres databases after 30 days unless upgraded.
+Free-tier notes: the Render service sleeps after 15 minutes idle, and the first request after that
+takes about a minute. [`keep-awake.yml`](.github/workflows/keep-awake.yml) calls `/health` every
+10 minutes to prevent that, and the web app shows a "waking up" banner if the API is asleep anyway.
+Render deletes free Postgres databases after 30 days unless upgraded.
 
 ## License
 
