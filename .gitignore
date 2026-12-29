@@ -39,3 +39,10 @@ memory/posts_history.json
 
 # Local planning notes
 IMPROVEMENTS.md
+
+# Raw screenshots (may show personal details); commit only the cropped ones in docs/images
+docs/images/Screenshot*
+docs/images/generate-start.png
+
+# Local design docs
+docs/design/

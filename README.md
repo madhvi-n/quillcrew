@@ -9,11 +9,10 @@ research, an independent LLM judge scores it on a 5-point rubric, and the run is
 future posts don't repeat it. It started as a Python CLI and was rebuilt as **Content Studio**, a
 full-stack TypeScript app where you watch each agent step arrive live in the browser.
 
-<!-- TODO: record a GIF of the Generate page, save it as docs/demo.gif and replace this line with:
-![Content Studio demo](docs/demo.gif) -->
-> _Screenshot coming soon._
+**Live demo:** [quillcrew.vercel.app](https://quillcrew.vercel.app) (sign in with GitHub; the API runs on a free tier
+and can take up to a minute to wake)
 
-**Live demo:** _coming soon_ <!-- TODO: add the deployed URL -->
+![A live run: research has finished with 9 sources and the writer is drafting the post](docs/images/generate-live-run.png)
 
 ## Architecture
 
@@ -36,6 +35,20 @@ the write step; every other failure falls back and is recorded as a warning on t
 | [`python-cli/`](python-cli/) | The original prototype: a single-file LangGraph (Python) pipeline you run in a terminal. |
 | [`prompts/`](prompts/) | Versioned prompts (`v1`, `v2`) shared by both implementations: agent roles, task templates, the judge rubric and research queries. |
 | [`memory/`](memory/) | `posts_history.json` is the CLI's memory of past posts (gitignored; created on first run). `sample_history.json` is a tracked example in the same format. Content Studio can import either. |
+
+## Screenshots
+
+**Run details:** every step's result, the scores and the finished post.
+
+![Run details for a finished post: all five steps done, validator score 8, judge score 8.4](docs/images/run-details.png)
+
+**History:** every run with its status and scores, with search and filters.
+
+![History page listing runs with status, validator and judge scores](docs/images/history.png)
+
+**Insights:** success rate, average scores by tone and post type, and judge scores per prompt version.
+
+![Insights page with totals, averages and a per-prompt-version table](docs/images/insights.png)
 
 ## Quickstart: Content Studio (web app)
 
