@@ -1,0 +1,91 @@
+// Content Studio data model.
+// Users (who signed in through the web app) and their generation runs, from
+// the moment each is queued until it finishes. A user's successful rows double
+// as the writer's long-term memory for that user.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum GenerationStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+enum GenerationSource {
+  STUDIO
+  CLI_IMPORT
+  /// Queued by `npm run eval` (the fixed prompt-evaluation topic set).
+  EVAL
+}
+
+/// One row per email that signed in (OAuth via Auth.js in the web app). Sessions
+/// are stateless JWTs, so there are no session or account tables. Runs that
+/// existed before login was added belong to `legacy@localhost` until
+/// `npm run db:assign-owner` moves them.
+model User {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  /// Lower-cased.
+  email       String       @unique
+  name        String?
+  image       String?
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  generations Generation[]
+
+  @@map("users")
+}
+
+model Generation {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  userId         String           @map("user_id") @db.Uuid
+  user           User             @relation(fields: [userId], references: [id])
+  status         GenerationStatus @default(QUEUED)
+  source         GenerationSource @default(STUDIO)
+  /// Last pipeline step that finished (research, write, validate, judge, memory).
+  currentStep    String?          @map("current_step")
+  attempts       Int              @default(0)
+
+  topic          String
+  /// Lower-cased, de-duplicated topic words. GIN-indexed for memory lookups.
+  topicTokens    String[]         @map("topic_tokens")
+  tone           String
+  postType       String           @map("post_type")
+  promptVersion  String           @map("prompt_version")
+  agentModel     String?          @map("agent_model")
+  judgeModel     String?          @map("judge_model")
+
+  /// Denormalised from `post` / `validation` / `judge` for listing, sorting and charts.
+  postContent    String?          @map("post_content")
+  hook           String?
+  validatorScore Float?           @map("validator_score")
+  judgeScore     Float?           @map("judge_score")
+
+  research       Json?
+  post           Json?
+  validation     Json?
+  judge          Json?
+  issues         Json             @default("[]")
+
+  failureCode    String?          @map("failure_code")
+  failureStep    String?          @map("failure_step")
+  failureDetail  String?          @map("failure_detail")
+
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  startedAt      DateTime?        @map("started_at") @db.Timestamptz(3)
+  finishedAt     DateTime?        @map("finished_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
+  @@index([userId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([status, createdAt(sort: Desc)])
+  @@index([topicTokens], type: Gin)
+  @@map("generations")
+}

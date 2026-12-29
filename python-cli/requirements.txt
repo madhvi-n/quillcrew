@@ -1,0 +1,17 @@
+# ═══════════════════════════════════════════════════════════════
+#  linkedin_generator.py  (LangGraph pipeline — Gemini)
+#  Versions pinned to the ones the CLI was tested with.
+# ═══════════════════════════════════════════════════════════════
+
+# ── Agent orchestration ──
+langgraph==1.2.24
+
+# ── Gemini, via its OpenAI-compatible endpoint (the OpenAI SDK) ──
+openai==3.58.0
+
+# ── Research tool ──
+tavily-python==0.8.5
+
+# ── Utilities ──
+python-dotenv==1.2.4
+pyyaml==6.0.4

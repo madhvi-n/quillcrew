@@ -1,0 +1,108 @@
+# Render Blueprint for the QuillCrew backend (free tier): one web service that runs the API and the
+# worker together, a Postgres database and a Key Value (Redis) instance for the BullMQ queue.
+# The service runs a prebuilt image; .github/workflows/deploy-backend.yml builds and pushes
+# ghcr.io/madhvi-n/quillcrew-backend:<tag> and tells Render to deploy that exact tag.
+# Secrets are marked `sync: false`: Render asks for them when the Blueprint is created.
+
+services:
+  - type: web
+    name: quillcrew-api
+    runtime: image
+    plan: free
+    region: singapore
+    image:
+      url: ghcr.io/madhvi-n/quillcrew-backend:latest
+      creds:
+        fromRegistryCreds:
+          name: ghcr
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: quillcrew-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: quillcrew-queue
+          property: connectionString
+      # Secrets
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: AUTH_SECRET # must equal AUTH_SECRET on Vercel: the web app signs the API tokens with it
+        sync: false
+      - key: CORS_ORIGINS # the Vercel production URL, e.g. https://quillcrew.vercel.app
+        sync: false
+      - key: JUDGE_API_KEY
+        sync: false
+      # Plain settings (same meaning as content-studio/.env.example)
+      - fromGroup: quillcrew-settings
+
+  - type: keyvalue
+    name: quillcrew-queue
+    plan: free
+    region: singapore
+    maxmemoryPolicy: noeviction # BullMQ must never lose queue keys
+    ipAllowList: [] # private network only
+
+databases:
+  - name: quillcrew-db
+    plan: free
+    region: singapore
+    databaseName: content_studio
+    user: studio
+
+envVarGroups:
+  - name: quillcrew-settings
+    envVars:
+      - { key: NODE_ENV, value: production }
+      - { key: LOG_LEVEL, value: info }
+      - { key: LOG_PRETTY, value: "false" }
+      - { key: QUEUE_NAME, value: generations }
+      - { key: QUEUE_PREFIX, value: studio }
+      - { key: PROMPTS_DIR, value: /prompts }
+      - { key: PROMPT_VERSION, value: v2 }
+      - { key: PROMPT_CACHE_ENABLED, value: "true" }
+      - { key: SHUTDOWN_TIMEOUT_MS, value: "10000" }
+      - { key: API_HOST, value: 0.0.0.0 }
+      - { key: TRUST_PROXY, value: "true" }
+      - { key: BODY_LIMIT_BYTES, value: "16384" }
+      - { key: QUEUE_JOB_ATTEMPTS, value: "1" }
+      - { key: QUEUE_BACKOFF_MS, value: "5000" }
+      - { key: QUEUE_KEEP_COMPLETED, value: "1000" }
+      - { key: QUEUE_KEEP_FAILED, value: "5000" }
+      - { key: TOPIC_MAX_LENGTH, value: "500" }
+      - { key: SEARCH_MAX_LENGTH, value: "200" }
+      - { key: PAGE_SIZE_DEFAULT, value: "20" }
+      - { key: PAGE_SIZE_MAX, value: "100" }
+      - { key: RATE_LIMIT_MAX, value: "10" }
+      - { key: RATE_LIMIT_WINDOW_MS, value: "60000" }
+      - { key: SSE_HEARTBEAT_MS, value: "15000" }
+      - { key: SSE_RETRY_MS, value: "3000" }
+      - { key: INSIGHTS_TREND_DAYS, value: "30" }
+      - { key: API_TOKEN_TTL_SECONDS, value: "600" }
+      - { key: WORKER_CONCURRENCY, value: "1" } # free instance: 512 MB shared with the API
+      - { key: WORKER_LOCK_DURATION_MS, value: "60000" }
+      - { key: WORKER_STALLED_INTERVAL_MS, value: "30000" }
+      - { key: WORKER_MAX_STALLED_COUNT, value: "1" }
+      - { key: GEMINI_BASE_URL, value: "https://generativelanguage.googleapis.com/v1beta/openai/" }
+      - { key: GEMINI_MODEL, value: gemini-flash-latest }
+      - { key: AGENT_TEMPERATURE, value: "0.7" }
+      - { key: AGENT_MAX_TOKENS, value: "8192" }
+      - { key: JUDGE_ENABLED, value: "true" }
+      - { key: JUDGE_MODEL, value: gemini-flash-latest }
+      - { key: JUDGE_BASE_URL, value: "https://generativelanguage.googleapis.com/v1beta/openai/" }
+      - { key: JUDGE_TEMPERATURE, value: "0.1" }
+      - { key: JUDGE_MAX_TOKENS, value: "4096" }
+      - { key: LLM_TIMEOUT_MS, value: "120000" }
+      - { key: LLM_MAX_RETRIES, value: "2" }
+      - { key: RESEARCH_SEARCH_DEPTH, value: advanced }
+      - { key: RESEARCH_MAX_RESULTS, value: "3" }
+      - { key: RESEARCH_TIMEOUT_MS, value: "60000" }
+      - { key: MEMORY_TOP_K, value: "3" }
+      - { key: MEMORY_MIN_OVERLAP, value: "1" }
+      - { key: MEMORY_SNIPPET_CHARS, value: "400" }
+      - { key: MEMORY_CANDIDATE_LIMIT, value: "500" }
+      - { key: CONTENT_LOCALE, value: en }

@@ -1,0 +1,41 @@
+# Secrets (keep .env.example tracked)
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Node (content-studio has its own .gitignore too)
+node_modules/
+dist/
+.next/
+*.tsbuildinfo
+npm-debug.log*
+
+# Logs
+*.log
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# CLI memory of real posts (memory/sample_history.json is the tracked example)
+memory/posts_history.json
+
+# Local planning notes
+IMPROVEMENTS.md

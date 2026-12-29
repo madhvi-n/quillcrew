@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"] # tags are covered by the deploy workflows, which call this one
+  pull_request:
+  workflow_call:
+
+jobs:
+  content-studio:
+    name: Content Studio (format, lint, typecheck, tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: content-studio
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12"
+          cache: npm
+          cache-dependency-path: content-studio/package-lock.json
+      - run: npm ci
+      - run: npm run check
+
+  python-cli:
+    name: Python CLI (ruff, pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: python-cli
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: python-cli/requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: pytest -q

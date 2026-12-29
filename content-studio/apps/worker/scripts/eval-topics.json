@@ -1,0 +1,24 @@
+[
+  { "topic": "Medical AI investment in India", "tone": "professional", "postType": "thought-leader" },
+  {
+    "topic": "Why most companies are not ready for AI agents",
+    "tone": "thought-leader",
+    "postType": "hot-take"
+  },
+  { "topic": "Remote work and junior developer mentoring", "tone": "casual", "postType": "lesson-learned" },
+  {
+    "topic": "Open-source large language models in the enterprise",
+    "tone": "professional",
+    "postType": "announcement"
+  },
+  { "topic": "Burnout among healthcare workers", "tone": "casual", "postType": "story" },
+  { "topic": "Electric vehicle battery recycling", "tone": "thought-leader", "postType": "thought-leader" },
+  { "topic": "Four-day work week trials", "tone": "professional", "postType": "hot-take" },
+  { "topic": "Cybersecurity for small businesses", "tone": "professional", "postType": "lesson-learned" },
+  { "topic": "Learning to code in the age of AI assistants", "tone": "casual", "postType": "story" },
+  {
+    "topic": "Interoperability standards in digital health records",
+    "tone": "thought-leader",
+    "postType": "announcement"
+  }
+]

@@ -1,1 +1,162 @@
-# quillcrew
+# QuillCrew
+
+[![CI](https://github.com/madhvi-n/quillcrew/actions/workflows/ci.yml/badge.svg)](https://github.com/madhvi-n/quillcrew/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+A multi-agent pipeline that writes LinkedIn posts. You give it a topic, a tone and a post type; a
+research agent searches the web (Tavily), a writer drafts the post, a validator checks it against the
+research, an independent LLM judge scores it on a 5-point rubric, and the run is saved to memory so
+future posts don't repeat it. It started as a Python CLI and was rebuilt as **Content Studio**, a
+full-stack TypeScript app where you watch each agent step arrive live in the browser.
+
+<!-- TODO: record a GIF of the Generate page, save it as docs/demo.gif and replace this line with:
+![Content Studio demo](docs/demo.gif) -->
+> _Screenshot coming soon._
+
+**Live demo:** _coming soon_ <!-- TODO: add the deployed URL -->
+
+## Architecture
+
+```
+browser ──► Next.js (apps/web, :3000) ──► Fastify API (apps/api, :4000) ──► Postgres  (runs + memory)
+   ▲                                          │  enqueue                  ▲
+   └──────── Server-Sent Events ◄─────────────┤                           │
+                                              ▼                           │
+                                     Redis / BullMQ ──► Worker (apps/worker): LangGraph pipeline
+                                                                ├─ Gemini (OpenAI-compatible API)
+                                                                └─ Tavily search
+```
+
+Pipeline: **research → write → validate → judge → memory**. If the writer fails, the run stops after
+the write step; every other failure falls back and is recorded as a warning on that step.
+
+| Path | What it is |
+| --- | --- |
+| [`content-studio/`](content-studio/) | The main app: npm-workspaces monorepo with Next.js 16, Fastify (REST + SSE), BullMQ, Postgres/Prisma and a LangGraph.js port of the pipeline. See its [README](content-studio/README.md). |
+| [`python-cli/`](python-cli/) | The original prototype: a single-file LangGraph (Python) pipeline you run in a terminal. |
+| [`prompts/`](prompts/) | Versioned prompts (`v1`, `v2`) shared by both implementations: agent roles, task templates, the judge rubric and research queries. |
+| [`memory/`](memory/) | `posts_history.json` is the CLI's memory of past posts (gitignored; created on first run). `sample_history.json` is a tracked example in the same format. Content Studio can import either. |
+
+## Quickstart: Content Studio (web app)
+
+You need Docker, a [Gemini API key](https://aistudio.google.com/apikey), a
+[Tavily API key](https://tavily.com), and a GitHub or Google OAuth app for sign-in (callback URL
+`http://localhost:3000/api/auth/callback/github` or `…/callback/google`; steps in the
+[Content Studio README](content-studio/README.md#sign-in)).
+
+```bash
+cd content-studio
+cp .env.example .env          # set GEMINI_API_KEY, TAVILY_API_KEY, AUTH_SECRET and AUTH_GITHUB_* or AUTH_GOOGLE_*
+docker compose up --build     # postgres, redis, migrations, api, worker, web
+```
+
+Open http://localhost:3000 and sign in. To develop with hot reload instead (Node.js 22.12+):
+
+```bash
+cd content-studio
+npm install
+npm run infra:up              # Postgres + Redis only
+npm run db:deploy             # create the tables
+npm run db:import-history -- --email you@example.com   # optional: import ../memory/posts_history.json
+                              # (fresh clone: cp ../memory/sample_history.json ../memory/posts_history.json first)
+npm run dev                   # api :4000, worker, web :3000
+```
+
+## Quickstart: Python CLI
+
+```bash
+python3 -m venv venv && source venv/bin/activate
+pip install -r python-cli/requirements.txt
+cp python-cli/.env.example python-cli/.env    # set GEMINI_API_KEY and TAVILY_API_KEY
+python python-cli/linkedin_generator.py       # asks for a topic, tone and post type
+```
+
+The CLI reads `prompts/` and `memory/` from the repo root and appends each finished post to
+`memory/posts_history.json` (gitignored, created on first run; copy `memory/sample_history.json` to it to start with example posts). Tests: `pip install -r python-cli/requirements-dev.txt`, then
+`cd python-cli && pytest`.
+
+## Comparing prompt versions
+
+Each run records the prompt version it used. To compare versions on the same fixed set of 10 topics:
+
+```bash
+cd content-studio
+npm run eval -- --version v1 --dry-run                      # list the topics without queuing anything
+npm run eval -- --version v1 --email you@example.com        # runs belong to the user you sign in as
+npm run eval -- --version v2 --email you@example.com
+```
+
+The Insights page then shows judge scores per version, per criterion, and the change against the
+baseline. Both versions use the same judge prompt so their scores are comparable. Each eval run makes
+real Gemini and Tavily calls.
+
+## Design decisions
+
+- **Testable pipeline.** The LLM clients, search and memory are injected, so the graph is tested with
+  fakes ([`graph.test.ts`](content-studio/packages/pipeline/src/__tests__/graph.test.ts)); the API
+  routes are tested the same way with `app.inject()`.
+- **Idempotent enqueue.** The BullMQ `jobId` is the generation's row id, so a retried request can't
+  queue the same run twice.
+- **No lost progress events.** The SSE stream subscribes to Redis before reading the saved steps from
+  Postgres, and the worker saves each step before announcing it, so a client that connects mid-run
+  sees every step.
+- **Failures are visible, not silent.** Research errors and every other fallback are stored as
+  per-step warnings and shown in the UI.
+- **Searches fail independently.** The three Tavily searches run in parallel; one failing doesn't
+  discard the others.
+- **An independent judge.** The judge can use its own model, endpoint and key (`JUDGE_MODEL`,
+  `JUDGE_BASE_URL`, `JUDGE_API_KEY`) in both implementations.
+- **Prompts are config.** Prompts live in versioned files outside the code, so a new version is a new
+  folder, and it appears in the UI and the eval script automatically.
+- **Sign-in and per-user isolation.** Auth.js (GitHub/Google) in the web app; the API accepts only a
+  short-lived JWT the web app mints for the signed-in user, and scopes every query to that user, so
+  each person sees only their own runs, insights and memory (another user's run is a 404). An optional
+  email allowlist keeps a public demo from spending your credits.
+- **Hardening.** Per-user rate limiting, helmet and CORS on the API; API keys stay in the worker.
+
+Differences between the CLI and Content Studio (numeric scores, measured word count, memory relevance
+filtering) are listed in the [Content Studio README](content-studio/README.md#differences-from-the-python-cli).
+
+## Checks
+
+CI runs on every push and pull request: `npm run check` in `content-studio/` (format, lint,
+typecheck, tests) and `ruff` plus `pytest` in `python-cli/`.
+
+## Deploy
+
+Releases are tagged `vX.Y.Z` and must match `content-studio/package.json` `version`:
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+| Workflow | What it does |
+| --- | --- |
+| [`deploy-backend.yml`](.github/workflows/deploy-backend.yml) | Runs CI, builds one backend image (API + worker + prompts, [`backend.Dockerfile`](content-studio/deploy/backend.Dockerfile)), pushes `ghcr.io/madhvi-n/quillcrew-backend:<tag>`, deploys that image to **Render** and waits until it is live. |
+| [`deploy-frontend.yml`](.github/workflows/deploy-frontend.yml) | Starts when the backend deploy succeeds; builds `content-studio/apps/web` with the Vercel CLI and deploys it to **Vercel** production, labelled with the tag. |
+
+The API and worker share one container because Render's free tier has no background workers;
+migrations run when it starts. [`render.yaml`](render.yaml) is a Render Blueprint that creates the
+service, a Postgres database and a Key Value (Redis) instance.
+
+**One-time setup**
+
+1. **Render:** add a registry credential named `ghcr` (GitHub username + a token with `read:packages`),
+   push the first tag so the image exists, then create a Blueprint from this repo. Fill in the secrets it
+   asks for (`GEMINI_API_KEY`, `TAVILY_API_KEY`, `AUTH_SECRET`, `CORS_ORIGINS` = the Vercel URL).
+2. **Vercel:** create a project with root directory `content-studio/apps/web` and turn off Git
+   deployments (the workflow deploys). Set `AUTH_SECRET` (same value as Render), `AUTH_URL` (the Vercel
+   URL), `AUTH_GITHUB_ID`/`AUTH_GITHUB_SECRET` from a GitHub OAuth app whose callback is
+   `<vercel url>/api/auth/callback/github`, `PUBLIC_API_URL` and `API_INTERNAL_URL` (both the Render
+   URL), plus the web settings from `content-studio/.env.example`.
+3. **GitHub → Settings → Secrets and variables → Actions:**
+   - secrets `RENDER_DEPLOY_HOOK_URL`, `RENDER_API_KEY`, `VERCEL_TOKEN`, `VERCEL_ORG_ID`,
+     `VERCEL_PROJECT_ID`
+   - variables `RENDER_SERVICE_ID`, `BACKEND_URL`, `FRONTEND_URL`
+
+Free-tier notes: the Render service sleeps after 15 minutes idle (the first request takes about a
+minute), and Render deletes free Postgres databases after 30 days unless upgraded.
+
+## License
+
+[MIT](LICENSE)
