@@ -1,13 +1,20 @@
 name: Deploy frontend
 
-# Runs after "Deploy backend" succeeds for a vX.Y.Z tag, so the web app never goes live ahead of the
-# API it talks to. Builds content-studio/apps/web with the Vercel CLI and deploys it to production.
+# Runs after the backend is deployed for a vX.Y.Z tag, so the web app never goes live ahead of the
+# API it talks to: release.yml calls it after the backend job, and after a manual tag push it starts
+# when "Deploy backend" succeeds. Builds content-studio/apps/web with the Vercel CLI and deploys it.
 
 on:
   workflow_run:
     workflows: ["Deploy backend"]
     types: [completed]
   workflow_dispatch: # re-deploy: pick the tag in "Use workflow from"
+  workflow_call:
+    inputs:
+      tag:
+        description: Version tag to deploy (vX.Y.Z)
+        type: string
+        required: true
 
 concurrency:
   group: deploy-frontend
@@ -16,7 +23,7 @@ concurrency:
 jobs:
   deploy:
     name: Deploy to Vercel
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: inputs.tag != '' || github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     environment:
       name: production-web
@@ -30,10 +37,12 @@ jobs:
       - name: Resolve the version
         id: version
         env:
+          INPUT_TAG: ${{ inputs.tag }}
           RUN_TAG: ${{ github.event.workflow_run.head_branch }}
           RUN_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          if [[ "${GITHUB_EVENT_NAME}" == "workflow_run" ]]; then TAG="$RUN_TAG"; SHA="$RUN_SHA"
+          if [[ -n "$INPUT_TAG" ]]; then TAG="$INPUT_TAG"; SHA="$INPUT_TAG"
+          elif [[ "${GITHUB_EVENT_NAME}" == "workflow_run" ]]; then TAG="$RUN_TAG"; SHA="$RUN_SHA"
           else TAG="${GITHUB_REF_NAME}"; SHA="${GITHUB_SHA}"; fi
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Deploys run from a vX.Y.Z tag, not '${TAG}'."; exit 1

@@ -1,0 +1,77 @@
+name: Release
+
+# Releasing = merging a PR that bumps content-studio/package.json "version". When that lands on
+# main and no vX.Y.Z tag exists for the version yet, this tags the merge commit and deploys it:
+# backend (Render) first, then frontend (Vercel). A tag pushed with GITHUB_TOKEN does not start
+# other workflows, so the deploys are called from here instead of being triggered by the tag.
+
+on:
+  push:
+    branches: [main]
+    paths: [content-studio/package.json]
+  workflow_dispatch: # deploy the current version again (tags it first if needed)
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: Tag the version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      deploy: ${{ steps.version.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # all tags
+
+      - name: Tag if this version is new
+        id: version
+        run: |
+          TAG="v$(node -p "require('./content-studio/package.json').version")"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version ${TAG} is not vX.Y.Z."; exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+              echo "${TAG} exists; deploying it again." | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "deploy=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "${TAG} already exists; nothing to release." | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "deploy=false" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/${TAG}"
+          echo "Tagged ${GITHUB_SHA::7} as ${TAG}." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "deploy=true" >> "$GITHUB_OUTPUT"
+
+  backend:
+    name: Backend
+    needs: tag
+    if: needs.tag.outputs.deploy == 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/deploy-backend.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+    secrets: inherit
+
+  frontend:
+    name: Frontend
+    needs: [tag, backend]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/deploy-frontend.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+    secrets: inherit
