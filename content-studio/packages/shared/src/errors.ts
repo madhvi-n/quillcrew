@@ -9,6 +9,8 @@ export const API_ERROR_CODES = [
   "VALIDATION_ERROR",
   "NOT_FOUND",
   "PROMPT_VERSION_NOT_FOUND",
+  /** Only failed runs can be started again. */
+  "NOT_RETRYABLE",
   "PAYLOAD_TOO_LARGE",
   "RATE_LIMITED",
   "QUEUE_UNAVAILABLE",

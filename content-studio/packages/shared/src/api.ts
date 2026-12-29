@@ -11,6 +11,7 @@ export const apiPaths = {
   generations: () => `${API_PREFIX}/generations`,
   generation: (id: string) => `${API_PREFIX}/generations/${encodeURIComponent(id)}`,
   generationEvents: (id: string) => `${API_PREFIX}/generations/${encodeURIComponent(id)}/events`,
+  retryGeneration: (id: string) => `${API_PREFIX}/generations/${encodeURIComponent(id)}/retry`,
   insights: () => `${API_PREFIX}/insights`,
   prompts: () => `${API_PREFIX}/prompts`,
   promptVersion: (version: string) => `${API_PREFIX}/prompts/${encodeURIComponent(version)}`,

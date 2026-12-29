@@ -416,4 +416,74 @@ describe("generation routes", () => {
       assert.equal(anonymous.statusCode, 401);
     });
   });
+
+  describe("starting a failed run again", () => {
+    const retry = (id: string, token = alice) =>
+      call({ method: "POST", url: apiPaths.retryGeneration(id) }, token);
+    /** Creates a run as Alice and sets its status, as the worker would. */
+    const runWithStatus = async (status: GenerationSummary["status"], topic = "Retry me") => {
+      const { data } = (await create({ topic, tone: "casual", postType: "story", promptVersion: "v1" })).json<
+        ApiSuccess<GenerationSummary>
+      >();
+      const row = repoState.rows.get(data.id);
+      assert.ok(row);
+      repoState.rows.set(data.id, { ...row, status });
+      queueState.added.length = 0;
+      return data;
+    };
+
+    it("starts a new run with the same inputs and queues it", async () => {
+      const failed = await runWithStatus("FAILED");
+
+      const res = await retry(failed.id);
+
+      assert.equal(res.statusCode, 202);
+      const { data } = res.json<ApiSuccess<GenerationSummary>>();
+      assert.notEqual(data.id, failed.id);
+      assert.equal(data.status, "QUEUED");
+      assert.deepEqual(
+        [data.topic, data.tone, data.postType, data.promptVersion],
+        [failed.topic, failed.tone, failed.postType, failed.promptVersion],
+      );
+      assert.equal(res.headers.location, apiPaths.generation(data.id));
+      assert.deepEqual(queueState.added, [
+        { name: GENERATION_JOB_NAME, data: { generationId: data.id }, opts: { jobId: data.id } },
+      ]);
+      assert.equal(repoState.rows.get(failed.id)?.status, "FAILED", "the failed run stays in the history");
+    });
+
+    it("refuses runs that did not fail with 409 NOT_RETRYABLE", async () => {
+      for (const status of ["SUCCEEDED", "RUNNING", "QUEUED"] as const) {
+        const run = await runWithStatus(status, `Not failed: ${status}`);
+        const res = await retry(run.id);
+        assert.equal(res.statusCode, 409, status);
+        assert.equal(res.json<ApiErrorBody>().error.code, "NOT_RETRYABLE");
+      }
+      assert.equal(queueState.added.length, 0);
+    });
+
+    it("returns 404 for another user's failed run and 401 without a token", async () => {
+      const failed = await runWithStatus("FAILED");
+
+      const asBob = await retry(failed.id, bob);
+      assert.equal(asBob.statusCode, 404);
+      assert.equal(asBob.json<ApiErrorBody>().error.code, "NOT_FOUND");
+      const anonymous = await app.inject({ method: "POST", url: apiPaths.retryGeneration(failed.id) });
+      assert.equal(anonymous.statusCode, 401);
+      assert.equal(queueState.added.length, 0);
+    });
+
+    it("rejects a stored tone that is no longer offered with 400 VALIDATION_ERROR", async () => {
+      const failed = await runWithStatus("FAILED");
+      const row = repoState.rows.get(failed.id);
+      assert.ok(row);
+      repoState.rows.set(failed.id, { ...row, tone: "sarcastic" });
+
+      const res = await retry(failed.id);
+
+      assert.equal(res.statusCode, 400);
+      assert.equal(res.json<ApiErrorBody>().error.code, "VALIDATION_ERROR");
+      assert.equal(queueState.added.length, 0);
+    });
+  });
 });
