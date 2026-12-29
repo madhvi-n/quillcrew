@@ -6,13 +6,36 @@
 A multi-agent pipeline that writes LinkedIn posts. You give it a topic, a tone and a post type; a
 research agent searches the web (Tavily), a writer drafts the post, a validator checks it against the
 research, an independent LLM judge scores it on a 5-point rubric, and the run is saved to memory so
-future posts don't repeat it. It started as a Python CLI and was rebuilt as **Content Studio**, a
-full-stack TypeScript app where you watch each agent step arrive live in the browser.
+future posts don't repeat it. It started as a Python CLI and was rebuilt as a full-stack TypeScript
+web app ([`content-studio/`](content-studio/)) where you watch each agent step arrive live in the
+browser, then refine, share and post the result.
 
 **Live demo:** [quillcrew.vercel.app](https://quillcrew.vercel.app) (sign in with GitHub; the API runs on a free tier
 and can take up to a minute to wake)
 
 ![A live run: research has finished with 9 sources and the writer is drafting the post](docs/images/generate-live-run.png)
+
+## Features
+
+- **Live runs.** Pick a topic, tone, post type and prompt version, then watch research, writing,
+  validation, judging and memory finish one by one.
+- **Research with sources.** Three Tavily searches run in parallel; the research agent pulls out key
+  facts, trending angles and hooks for the writer.
+- **Validator and independent judge.** The validator checks the post against the research; the judge
+  scores hook, authenticity, clarity, engagement and tone match.
+- **Versions.** Every post keeps a history: v1 is the generated post, and **Edit** saves your changes as
+  a new version.
+- **Improve with feedback.** Tell the writer what to change ("shorter, less hype"). The new version is
+  validated and judged again, without a new web search.
+- **Share for feedback.** A revocable link that anyone can open without signing in, to read the post and
+  leave a suggestion. **Use as feedback** turns a suggestion into an Improve request.
+- **Open in LinkedIn.** Opens LinkedIn's composer with the chosen version filled in, ready to review and
+  post. Posting directly from QuillCrew is planned.
+- **Run again.** Starts a failed run again with the same inputs, as a new run.
+- **History and Insights.** Search and filter every run; see the success rate, average scores by tone
+  and post type, and judge scores per prompt version.
+- **Your data stays yours.** Sign in with GitHub or Google; each user sees only their own runs,
+  versions, share links and writing memory.
 
 ## Architecture
 
@@ -34,7 +57,7 @@ the write step; every other failure falls back and is recorded as a warning on t
 | [`content-studio/`](content-studio/) | The main app: npm-workspaces monorepo with Next.js 16, Fastify (REST + SSE), BullMQ, Postgres/Prisma and a LangGraph.js port of the pipeline. See its [README](content-studio/README.md). |
 | [`python-cli/`](python-cli/) | The original prototype: a single-file LangGraph (Python) pipeline you run in a terminal. |
 | [`prompts/`](prompts/) | Versioned prompts (`v1`, `v2`) shared by both implementations: agent roles, task templates, the judge rubric and research queries. |
-| [`memory/`](memory/) | `posts_history.json` is the CLI's memory of past posts (gitignored; created on first run). `sample_history.json` is a tracked example in the same format. Content Studio can import either. |
+| [`memory/`](memory/) | `posts_history.json` is the CLI's memory of past posts (gitignored; created on first run). `sample_history.json` is a tracked example in the same format. The web app can import either. |
 
 ## Screenshots
 
@@ -50,12 +73,12 @@ the write step; every other failure falls back and is recorded as a warning on t
 
 ![Insights page with totals, averages and a per-prompt-version table](docs/images/insights.png)
 
-## Quickstart: Content Studio (web app)
+## Quickstart: web app
 
 You need Docker, a [Gemini API key](https://aistudio.google.com/apikey), a
 [Tavily API key](https://tavily.com), and a GitHub or Google OAuth app for sign-in (callback URL
 `http://localhost:3000/api/auth/callback/github` or `…/callback/google`; steps in the
-[Content Studio README](content-studio/README.md#sign-in)).
+[web app README](content-studio/README.md#sign-in)).
 
 ```bash
 cd content-studio
@@ -127,8 +150,8 @@ real Gemini and Tavily calls.
   email allowlist keeps a public demo from spending your credits.
 - **Hardening.** Per-user rate limiting, helmet and CORS on the API; API keys stay in the worker.
 
-Differences between the CLI and Content Studio (numeric scores, measured word count, memory relevance
-filtering) are listed in the [Content Studio README](content-studio/README.md#differences-from-the-python-cli).
+Differences between the CLI and the web app (numeric scores, measured word count, memory relevance
+filtering) are listed in the [web app README](content-studio/README.md#differences-from-the-python-cli).
 
 ## Checks
 
@@ -174,8 +197,10 @@ service, a Postgres database and a Key Value (Redis) instance.
    - variables `RENDER_SERVICE_ID`, `BACKEND_URL`, `FRONTEND_URL`
 
 Free-tier notes: the Render service sleeps after 15 minutes idle, and the first request after that
-takes about a minute. [`keep-awake.yml`](.github/workflows/keep-awake.yml) calls `/health` every
-10 minutes to prevent that, and the web app shows a "waking up" banner if the API is asleep anyway.
+takes about a minute. An external pinger ([cron-job.org](https://cron-job.org)) calls `/health` every
+10 minutes to prevent that. [`keep-awake.yml`](.github/workflows/keep-awake.yml) does the same from
+GitHub Actions as a backup, but GitHub runs schedules on a best-effort basis. If the API is asleep
+anyway, the web app shows a "waking up" banner and loads the page once it answers.
 Render deletes free Postgres databases after 30 days unless upgraded.
 
 ## License
