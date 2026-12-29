@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Content Studio",
-    "titleTemplate": "%s · Content Studio",
+    "title": "QuillCrew",
+    "titleTemplate": "%s · QuillCrew",
     "description": "Research, write, validate and judge LinkedIn posts with a multi-agent pipeline."
   },
   "nav": {
@@ -48,7 +48,7 @@
     "FAILED": "Failed"
   },
   "source": {
-    "STUDIO": "Content Studio",
+    "STUDIO": "QuillCrew",
     "CLI_IMPORT": "Imported from the CLI",
     "EVAL": "Prompt evaluation (npm run eval)"
   },
@@ -276,7 +276,7 @@
     "QUEUE_UNAVAILABLE": "The job queue is unavailable. Check that Redis and the worker are running.",
     "SERVICE_UNAVAILABLE": "A service is unavailable. Try again shortly.",
     "INTERNAL_ERROR": "The server hit an unexpected error.",
-    "API_UNREACHABLE": "Can't reach the Content Studio API. Check that it is running.",
+    "API_UNREACHABLE": "Can't reach the QuillCrew API. Check that it is running.",
     "topicField": "Enter a topic of up to {max, number} characters."
   },
   "notFound": {
