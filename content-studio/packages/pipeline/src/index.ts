@@ -11,10 +11,18 @@ export {
   type RevisionResult,
 } from "./graph";
 export { parseJsonObject } from "./json";
-export { createChatClient, type ChatClient, type ChatClientOptions, type ChatRequest } from "./llm";
+export {
+  createChatClient,
+  type ChatClient,
+  type ChatClientOptions,
+  type ChatRequest,
+  type ResponseFormat,
+} from "./llm";
 export { formatMemoryContext, type CompletedRun, type MemoryEntry, type MemoryStore } from "./memory";
 export * from "./normalize";
 export * from "./prompts/index";
+export * from "./schemas";
+export { askStructured, StructuredOutputError, type Send, type StructuredReply } from "./structured";
 export {
   createTavilyResearcher,
   SEARCH_DEPTHS,
