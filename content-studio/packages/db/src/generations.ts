@@ -39,6 +39,7 @@ export interface RunInput {
   id: string;
   userId: string;
   status: GenerationStatus;
+  source: GenerationSource;
   topic: string;
   tone: string;
   postType: string;
@@ -142,6 +143,7 @@ export function createGenerationRepository(prisma: PrismaClient) {
           id: true,
           userId: true,
           status: true,
+          source: true,
           topic: true,
           tone: true,
           postType: true,

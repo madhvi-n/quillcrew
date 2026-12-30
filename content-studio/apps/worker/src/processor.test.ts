@@ -33,6 +33,7 @@ function fakeRepo() {
       id,
       userId: "user-1",
       status: "QUEUED",
+      source: "STUDIO",
       topic: "t",
       tone: "casual",
       postType: "story",

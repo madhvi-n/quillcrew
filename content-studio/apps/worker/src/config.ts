@@ -42,6 +42,14 @@ const schema = z.object({
   MEMORY_CANDIDATE_LIMIT: envInt(500, { min: 1 }),
 
   CONTENT_LOCALE: localeSchema.default("en"),
+
+  // Langfuse tracing: on when both keys are set.
+  LANGFUSE_PUBLIC_KEY: z.string().min(1).optional(),
+  LANGFUSE_SECRET_KEY: z.string().min(1).optional(),
+  LANGFUSE_BASE_URL: z.url().default("https://cloud.langfuse.com"),
+  LANGFUSE_TRACING_ENVIRONMENT: z.string().min(1).optional(),
+  /** Set by the backend image from the release tag (deploy/backend.Dockerfile). */
+  APP_VERSION: z.string().min(1).default("dev"),
 });
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
@@ -50,6 +58,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   const judgeApiKey = raw.JUDGE_API_KEY ?? raw.GEMINI_API_KEY;
   return {
     nodeEnv: raw.NODE_ENV,
+    langfuse:
+      raw.LANGFUSE_PUBLIC_KEY && raw.LANGFUSE_SECRET_KEY
+        ? {
+            publicKey: raw.LANGFUSE_PUBLIC_KEY,
+            secretKey: raw.LANGFUSE_SECRET_KEY,
+            baseUrl: raw.LANGFUSE_BASE_URL,
+            environment: raw.LANGFUSE_TRACING_ENVIRONMENT ?? raw.NODE_ENV,
+            release: raw.APP_VERSION,
+          }
+        : null,
     log: { level: raw.LOG_LEVEL, pretty: raw.LOG_PRETTY },
     databaseUrl: raw.DATABASE_URL,
     redisUrl: raw.REDIS_URL,

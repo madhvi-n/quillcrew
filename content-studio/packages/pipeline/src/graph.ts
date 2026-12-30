@@ -12,6 +12,7 @@
  * steps score it. No search and no memory reads or writes.
  */
 import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
+import { startActiveObservation } from "@langfuse/tracing";
 import {
   fill,
   type JudgeData,
@@ -121,15 +122,29 @@ interface NodeUpdate {
   issues?: PipelineIssue[];
 }
 
-/** Tags anything a node throws with the node's step (see PipelineStepError). */
+/**
+ * Runs a node inside its own trace span (a no-op without a tracer) and tags anything it throws
+ * with the node's step (see PipelineStepError).
+ */
 function inStep(step: PipelineStep, node: (state: State) => Promise<NodeUpdate>) {
-  return async (state: State): Promise<NodeUpdate> => {
-    try {
-      return await node(state);
-    } catch (error) {
-      throw error instanceof PipelineStepError ? error : new PipelineStepError(step, error);
-    }
-  };
+  return (state: State): Promise<NodeUpdate> =>
+    startActiveObservation(step, async (span) => {
+      try {
+        const update = await node(state);
+        span.update({
+          output: update,
+          ...(update.issues?.length ? { level: "WARNING" as const, statusMessage: issueCodes(update) } : {}),
+        });
+        return update;
+      } catch (error) {
+        span.update({ level: "ERROR", statusMessage: describeError(error) });
+        throw error instanceof PipelineStepError ? error : new PipelineStepError(step, error);
+      }
+    });
+}
+
+function issueCodes(update: NodeUpdate): string {
+  return (update.issues ?? []).map((entry) => entry.code).join(", ");
 }
 
 function issue(step: PipelineStep, code: PipelineIssueCode, detail: string | null): PipelineIssue {
@@ -171,9 +186,9 @@ export function createPipeline(deps: PipelineDeps) {
   const writerSchema = writerOutputSchema(settings.contentLocale);
 
   /** Sends user messages to one agent persona (system prompt filled from its profile). */
-  function agentSend(bundle: PromptBundle, profile: AgentProfile): Send {
+  function agentSend(name: string, bundle: PromptBundle, profile: AgentProfile): Send {
     const system = fill(bundle.pipeline.agentSystemPrompt, { ...profile });
-    return (user, responseFormat) =>
+    return (user, responseFormat, attempt) =>
       agent.client.complete({
         model: agent.model,
         temperature: agent.temperature,
@@ -181,6 +196,7 @@ export function createPipeline(deps: PipelineDeps) {
         system,
         user,
         responseFormat,
+        trace: { name: `${name}-agent`, attempt },
       });
   }
 
@@ -188,7 +204,18 @@ export function createPipeline(deps: PipelineDeps) {
     const { topic, postType, promptVersion } = state.input;
     const bundle = await prompts.load(promptVersion);
     const queries = bundle.pipeline.researchQueries.map((query) => fill(query, { topic }));
-    const outcomes = await researcher.searchAll(queries);
+    const outcomes = await startActiveObservation(
+      "web-search",
+      async (search) => {
+        search.update({ input: queries });
+        const results = await researcher.searchAll(queries);
+        search.update({
+          output: results.map(({ query, sources, error }) => ({ query, sources: sources.length, error })),
+        });
+        return results;
+      },
+      { asType: "retriever" },
+    );
 
     const issues = outcomes.flatMap((outcome) =>
       outcome.error
@@ -206,7 +233,7 @@ export function createPipeline(deps: PipelineDeps) {
         researchOutputSchema,
         "research",
         fill(bundle.tasks.research, { topic, post_type: postType, research_data: researchData }),
-        agentSend(bundle, bundle.agents.research),
+        agentSend("research", bundle, bundle.agents.research),
       );
       insightsText = reply.reply;
       insights = reply.value;
@@ -258,7 +285,7 @@ export function createPipeline(deps: PipelineDeps) {
         writerSchema,
         "writer",
         task,
-        agentSend(bundle, bundle.agents.writer),
+        agentSend("writer", bundle, bundle.agents.writer),
       );
       return { writerOutput: reply.value };
     } catch (error) {
@@ -286,7 +313,7 @@ export function createPipeline(deps: PipelineDeps) {
         validatorOutputSchema,
         "validator",
         task,
-        agentSend(bundle, bundle.agents.validator),
+        agentSend("validator", bundle, bundle.agents.validator),
       );
       return { validation: reply.value, issues: [] };
     } catch (error) {
@@ -316,13 +343,14 @@ export function createPipeline(deps: PipelineDeps) {
       post_type: post.postType,
     });
     // The judge gets a single user message, no persona (as in the Python version).
-    const send: Send = (user, responseFormat) =>
+    const send: Send = (user, responseFormat, attempt) =>
       judge.client.complete({
         model: judge.model,
         temperature: judge.temperature,
         maxTokens: judge.maxTokens,
         user,
         responseFormat,
+        trace: { name: "judge-agent", attempt },
       });
     try {
       const reply = await askStructured(judgeOutputSchema(judge.model), "judge", prompt, send);
@@ -469,8 +497,9 @@ export function createPipeline(deps: PipelineDeps) {
     });
     let post: PostData;
     try {
-      post = (await askStructured(writerSchema, "writer", task, agentSend(bundle, bundle.agents.writer)))
-        .value;
+      post = (
+        await askStructured(writerSchema, "writer", task, agentSend("writer", bundle, bundle.agents.writer))
+      ).value;
     } catch (error) {
       return {
         post: null,
