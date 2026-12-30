@@ -102,7 +102,7 @@ envVarGroups:
       - { key: JUDGE_MAX_TOKENS, value: "4096" }
       - { key: LLM_TIMEOUT_MS, value: "120000" }
       - { key: LLM_MAX_RETRIES, value: "2" }
-      - { key: LANGFUSE_BASE_URL, value: https://cloud.langfuse.com }
+      - { key: LANGFUSE_BASE_URL, value: https://us.cloud.langfuse.com }
       - { key: LANGFUSE_TRACING_ENVIRONMENT, value: production }
       - { key: RESEARCH_SEARCH_DEPTH, value: advanced }
       - { key: RESEARCH_MAX_RESULTS, value: "3" }

@@ -46,7 +46,7 @@ const schema = z.object({
   // Langfuse tracing: on when both keys are set.
   LANGFUSE_PUBLIC_KEY: z.string().min(1).optional(),
   LANGFUSE_SECRET_KEY: z.string().min(1).optional(),
-  LANGFUSE_BASE_URL: z.url().default("https://cloud.langfuse.com"),
+  LANGFUSE_BASE_URL: z.url().default("https://us.cloud.langfuse.com"), // The project is in the US region.
   LANGFUSE_TRACING_ENVIRONMENT: z.string().min(1).optional(),
   /** Set by the backend image from the release tag (deploy/backend.Dockerfile). */
   APP_VERSION: z.string().min(1).default("dev"),
