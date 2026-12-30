@@ -2,7 +2,8 @@ name: Release
 
 # Releasing = merging a PR that bumps content-studio/package.json "version". When that lands on
 # main and no vX.Y.Z tag exists for the version yet, this tags the merge commit and deploys it:
-# backend (Render) first, then frontend (Vercel). A tag pushed with GITHUB_TOKEN does not start
+# backend (Render) first, then frontend (Vercel). Once both are live, it publishes a GitHub
+# Release for the tag with notes generated from the PRs merged since the previous tag. A tag pushed with GITHUB_TOKEN does not start
 # other workflows, so the deploys are called from here instead of being triggered by the tag.
 
 on:
@@ -75,3 +76,22 @@ jobs:
     with:
       tag: ${{ needs.tag.outputs.tag }}
     secrets: inherit
+
+  publish:
+    name: GitHub Release
+    needs: [tag, frontend]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.tag.outputs.tag }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release ${TAG} already exists (a redeploy)." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes --latest
+          echo "Published release ${TAG}." | tee -a "$GITHUB_STEP_SUMMARY"
