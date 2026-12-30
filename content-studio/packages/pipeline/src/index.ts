@@ -1,4 +1,4 @@
-export { describeError, PromptFileError, PromptVersionNotFoundError } from "./errors";
+export { describeError, PipelineStepError, PromptFileError, PromptVersionNotFoundError } from "./errors";
 export {
   createPipeline,
   formatSavedResearch,

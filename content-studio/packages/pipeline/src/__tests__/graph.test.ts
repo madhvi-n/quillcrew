@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 import { PIPELINE_STEPS, type ResearchData, type StepEvent } from "@studio/shared";
+import { PipelineStepError } from "../errors";
 import { createPipeline, type LlmRole, type PipelineDeps } from "../graph";
 import type { ChatClient, ChatRequest } from "../llm";
 import type { CompletedRun, MemoryStore } from "../memory";
@@ -136,6 +137,30 @@ describe("pipeline graph", () => {
     assert.equal(events[1]?.data, null);
     assert.ok(events[1]?.issues.some((i) => i.code === "WRITER_FAILED"));
     assert.equal(memory.saved.length, 0);
+  });
+
+  it("numbers each step's first run as iteration 1", async () => {
+    const events = await collect(deps);
+    assert.deepEqual(
+      events.map((e) => e.iteration),
+      PIPELINE_STEPS.map(() => 1),
+    );
+  });
+
+  it("names the node when an exception escapes it", async () => {
+    deps.memory = {
+      ...memory,
+      findRelevant: memory.findRelevant.bind(memory),
+      save: async () => {
+        throw new Error("database down");
+      },
+    };
+    await assert.rejects(collect(deps), (error: unknown) => {
+      assert.ok(error instanceof PipelineStepError);
+      assert.equal(error.step, "memory");
+      assert.equal(error.message, "database down");
+      return true;
+    });
   });
 
   it("records JUDGE_DISABLED and still saves when the judge is off", async () => {

@@ -1,5 +1,5 @@
 import type { GenerationRepository } from "@studio/db";
-import type { Pipeline } from "@studio/pipeline";
+import { PipelineStepError, type Pipeline } from "@studio/pipeline";
 import {
   PIPELINE_STEPS,
   describeError,
@@ -27,9 +27,14 @@ export interface ProcessorDeps {
   logger: Logger;
 }
 
-/** The step that was running when an exception escaped: the one after the last finished step. */
-function stepAfter(step: PipelineStep | null): PipelineStep | null {
-  const next = step === null ? 0 : PIPELINE_STEPS.indexOf(step) + 1;
+/**
+ * The step to blame for an exception: the node that threw it, when the pipeline says so.
+ * Otherwise (an error between nodes) the step after the last finished one, in PIPELINE_STEPS
+ * order; that guess is only right while the graph has no loops.
+ */
+function failedStep(error: unknown, lastStep: PipelineStep | null): PipelineStep | null {
+  if (error instanceof PipelineStepError) return error.step;
+  const next = lastStep === null ? 0 : PIPELINE_STEPS.indexOf(lastStep) + 1;
   return PIPELINE_STEPS[next] ?? null;
 }
 
@@ -72,7 +77,10 @@ export function createProcessor(deps: ProcessorDeps) {
         // Persist first, then notify: a browser that reconnects always finds the step in Postgres.
         await deps.repo.saveStep(generationId, event);
         await job.updateProgress(event);
-        log.info({ step: event.step, issues: event.issues.length }, "Step finished");
+        log.info(
+          { step: event.step, iteration: event.iteration, issues: event.issues.length },
+          "Step finished",
+        );
       }
       if (!wrote) {
         const writerIssue = issues.find((entry) => entry.code === "WRITER_FAILED");
@@ -83,7 +91,7 @@ export function createProcessor(deps: ProcessorDeps) {
       const failure: GenerationFailure =
         error instanceof RunFailure
           ? error.failure
-          : { code: "PIPELINE_ERROR", step: stepAfter(lastStep), detail: describeError(error) };
+          : { code: "PIPELINE_ERROR", step: failedStep(error, lastStep), detail: describeError(error) };
       const finalAttempt = error instanceof UnrecoverableError || attempt >= (job.opts.attempts ?? 1);
       // Record the failure before BullMQ announces it, so the API's final snapshot is correct.
       if (finalAttempt) await deps.repo.fail(generationId, failure, issues);
