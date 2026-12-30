@@ -42,7 +42,11 @@ const versions = createPostVersionRepository(prisma);
 const prompts = new PromptStore(config.prompts.dir, { cache: config.prompts.cache });
 await prompts.load(config.prompts.defaultVersion); // Fail at boot if the prompts are broken.
 
-const llmOptions = { timeoutMs: config.llm.timeoutMs, maxRetries: config.llm.maxRetries };
+const llmOptions = {
+  timeoutMs: config.llm.timeoutMs,
+  maxRetries: config.llm.maxRetries,
+  structuredOutputs: config.llm.structuredOutputs,
+};
 const agentClient = createChatClient({
   ...llmOptions,
   baseURL: config.agent.baseURL,

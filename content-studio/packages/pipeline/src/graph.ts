@@ -24,20 +24,19 @@ import {
   type ValidationData,
 } from "@studio/shared";
 import { describeError, PipelineStepError } from "./errors";
-import { parseJsonObject } from "./json";
 import type { ChatClient } from "./llm";
 import { formatMemoryContext, type MemoryStore } from "./memory";
-import {
-  emptyJudge,
-  emptyValidation,
-  normalizeJudge,
-  normalizeValidation,
-  normalizeWriterOutput,
-  parseResearchInsights,
-} from "./normalize";
+import { emptyJudge, emptyValidation } from "./normalize";
 import type { AgentProfile } from "./prompts/schema";
 import type { PromptBundle, PromptStore } from "./prompts/store";
 import type { Researcher } from "./research";
+import {
+  judgeOutputSchema,
+  researchOutputSchema,
+  validatorOutputSchema,
+  writerOutputSchema,
+} from "./schemas";
+import { askStructured, StructuredOutputError, type Send } from "./structured";
 
 export interface PipelineInput {
   runId: string;
@@ -169,14 +168,20 @@ export function formatSavedResearch(research: ResearchData | null): string {
 export function createPipeline(deps: PipelineDeps) {
   const { prompts, agent, judge, researcher, memory, settings } = deps;
 
-  function askAgent(bundle: PromptBundle, profile: AgentProfile, user: string): Promise<string> {
-    return agent.client.complete({
-      model: agent.model,
-      temperature: agent.temperature,
-      maxTokens: agent.maxTokens,
-      system: fill(bundle.pipeline.agentSystemPrompt, { ...profile }),
-      user,
-    });
+  const writerSchema = writerOutputSchema(settings.contentLocale);
+
+  /** Sends user messages to one agent persona (system prompt filled from its profile). */
+  function agentSend(bundle: PromptBundle, profile: AgentProfile): Send {
+    const system = fill(bundle.pipeline.agentSystemPrompt, { ...profile });
+    return (user, responseFormat) =>
+      agent.client.complete({
+        model: agent.model,
+        temperature: agent.temperature,
+        maxTokens: agent.maxTokens,
+        system,
+        user,
+        responseFormat,
+      });
   }
 
   async function research(state: State): Promise<NodeUpdate> {
@@ -195,14 +200,24 @@ export function createPipeline(deps: PipelineDeps) {
     const researchData = JSON.stringify({ topic, key_facts: [], trending_angles: [], sources }, null, 2);
 
     let insightsText = "";
+    let insights: ResearchData["insights"] = null;
     try {
-      insightsText = await askAgent(
-        bundle,
-        bundle.agents.research,
+      const reply = await askStructured(
+        researchOutputSchema,
+        "research",
         fill(bundle.tasks.research, { topic, post_type: postType, research_data: researchData }),
+        agentSend(bundle, bundle.agents.research),
       );
+      insightsText = reply.reply;
+      insights = reply.value;
     } catch (error) {
-      issues.push(issue("research", "RESEARCH_SYNTHESIS_FAILED", describeError(error)));
+      if (!(error instanceof StructuredOutputError)) {
+        issues.push(issue("research", "RESEARCH_SYNTHESIS_FAILED", describeError(error)));
+      } else if (error.lastReply.trim()) {
+        // The writer can still use the text; only the parsed insights (for display) are lost.
+        insightsText = error.lastReply;
+        issues.push(issue("research", "RESEARCH_UNSTRUCTURED", error.message));
+      }
     }
     if (!insightsText.trim()) {
       if (!issues.some((entry) => entry.code === "RESEARCH_SYNTHESIS_FAILED")) {
@@ -215,7 +230,7 @@ export function createPipeline(deps: PipelineDeps) {
       researchOutput: {
         queries,
         sources: sources.map(({ title, url }) => ({ title, url })),
-        insights: parseResearchInsights(insightsText),
+        insights,
         insightsText,
       },
       issues,
@@ -239,8 +254,13 @@ export function createPipeline(deps: PipelineDeps) {
       memory_context: formatMemoryContext(past, bundle.pipeline.memoryContext, settings.memory.snippetChars),
     });
     try {
-      const raw = await askAgent(bundle, bundle.agents.writer, task);
-      return { writerOutput: normalizeWriterOutput(parseJsonObject(raw), settings.contentLocale) };
+      const reply = await askStructured(
+        writerSchema,
+        "writer",
+        task,
+        agentSend(bundle, bundle.agents.writer),
+      );
+      return { writerOutput: reply.value };
     } catch (error) {
       return { issues: [issue("write", "WRITER_FAILED", describeError(error))] };
     }
@@ -262,8 +282,13 @@ export function createPipeline(deps: PipelineDeps) {
       tone: post.tone,
     });
     try {
-      const raw = await askAgent(bundle, bundle.agents.validator, task);
-      return { validation: normalizeValidation(parseJsonObject(raw)), issues: [] };
+      const reply = await askStructured(
+        validatorOutputSchema,
+        "validator",
+        task,
+        agentSend(bundle, bundle.agents.validator),
+      );
+      return { validation: reply.value, issues: [] };
     } catch (error) {
       return {
         validation: emptyValidation(),
@@ -290,14 +315,18 @@ export function createPipeline(deps: PipelineDeps) {
       tone: post.tone,
       post_type: post.postType,
     });
-    try {
-      const raw = await judge.client.complete({
+    // The judge gets a single user message, no persona (as in the Python version).
+    const send: Send = (user, responseFormat) =>
+      judge.client.complete({
         model: judge.model,
         temperature: judge.temperature,
         maxTokens: judge.maxTokens,
-        user: prompt,
+        user,
+        responseFormat,
       });
-      return { judge: normalizeJudge(parseJsonObject(raw), judge.model), issues: [] };
+    try {
+      const reply = await askStructured(judgeOutputSchema(judge.model), "judge", prompt, send);
+      return { judge: reply.value, issues: [] };
     } catch (error) {
       return {
         judge: emptyJudge(judge.model),
@@ -440,8 +469,8 @@ export function createPipeline(deps: PipelineDeps) {
     });
     let post: PostData;
     try {
-      const raw = await askAgent(bundle, bundle.agents.writer, task);
-      post = normalizeWriterOutput(parseJsonObject(raw), settings.contentLocale);
+      post = (await askStructured(writerSchema, "writer", task, agentSend(bundle, bundle.agents.writer)))
+        .value;
     } catch (error) {
       return {
         post: null,

@@ -163,6 +163,41 @@ describe("pipeline graph", () => {
     });
   });
 
+  it("asks the validator once more when its reply is missing a required field", async () => {
+    const validatorReplies = ['{"score": 7}', REPLIES.validator];
+    const writer = agentReplying(REPLIES.writer);
+    let validatorCalls = 0;
+    deps.agent = role({
+      complete: async (request) => {
+        if (request.system !== "Role: V") return writer.complete(request);
+        validatorCalls += 1;
+        return validatorReplies.shift() ?? "";
+      },
+    });
+    const events = await collect(deps);
+    assert.equal(validatorCalls, 2);
+    const validate = events.find((e) => e.step === "validate");
+    assert.equal(validate?.step === "validate" && validate.data.passed, true);
+    assert.ok(!events.at(-1)?.issues.some((i) => i.code === "VALIDATOR_FAILED"));
+  });
+
+  it("passes unstructured research text to the writer and records RESEARCH_UNSTRUCTURED", async () => {
+    const requests: ChatRequest[] = [];
+    const writer = agentReplying(REPLIES.writer);
+    deps.agent = role({
+      complete: async (request) => {
+        requests.push(request);
+        return request.system === "Role: R" ? "Plain notes about ai" : writer.complete(request);
+      },
+    });
+    const events = await collect(deps);
+    const research = events[0];
+    assert.equal(research?.step === "research" && research.data.insights, null);
+    assert.ok(research?.issues.some((i) => i.code === "RESEARCH_UNSTRUCTURED"));
+    const writing = requests.find((request) => request.system === "Role: W");
+    assert.ok(writing?.user.includes("Plain notes about ai"));
+  });
+
   it("records JUDGE_DISABLED and still saves when the judge is off", async () => {
     deps.judge = null;
     const events = await collect(deps);
