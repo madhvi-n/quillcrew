@@ -18,6 +18,7 @@ import {
   type PromptVersionScores,
   type ResearchData,
   type StepEvent,
+  type StepRun,
   type ValidationData,
 } from "@studio/shared";
 import { summarySelect, toDetail, toJson, toSummary } from "./mappers";
@@ -183,6 +184,7 @@ export function createGenerationRepository(prisma: PrismaClient) {
           judgeModel: run.judgeModel,
           startedAt: new Date(),
           currentStep: null,
+          steps: [], // A retried job runs the graph again from the start.
           failureCode: null,
           failureStep: null,
           failureDetail: null,
@@ -190,7 +192,10 @@ export function createGenerationRepository(prisma: PrismaClient) {
       });
     },
 
-    /** Persists one finished step so a page refresh mid-run shows everything so far. */
+    /**
+     * Persists one finished step so a page refresh mid-run shows everything so far. The step's
+     * output columns hold its latest iteration; `steps` keeps a record of every iteration.
+     */
     async saveStep(id: string, event: StepEvent): Promise<void> {
       const data: Prisma.GenerationUpdateInput = {
         currentStep: event.step,
@@ -218,7 +223,16 @@ export function createGenerationRepository(prisma: PrismaClient) {
         case "memory":
           break;
       }
-      await prisma.generation.update({ where: { id }, data });
+      const run: StepRun = {
+        step: event.step,
+        iteration: event.iteration,
+        finishedAt: new Date().toISOString(),
+      };
+      await prisma.$transaction([
+        prisma.generation.update({ where: { id }, data }),
+        // Appended in SQL: a read-modify-write could drop a record if two writes raced.
+        prisma.$executeRaw`UPDATE generations SET steps = steps || ${JSON.stringify([run])}::jsonb WHERE id = ${id}::uuid`,
+      ]);
     },
 
     /**

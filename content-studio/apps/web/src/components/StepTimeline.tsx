@@ -1,6 +1,6 @@
 import { PIPELINE_STEPS, type GenerationDetail, type PipelineStep } from "@studio/shared";
 import { useFormatter, useTranslations } from "next-intl";
-import { deriveStepStates, type StepState } from "@/lib/steps";
+import { countStepRuns, deriveStepStates, type StepState } from "@/lib/steps";
 import { UI } from "@/lib/ui";
 
 const MARKER: Partial<Record<StepState, string>> = { done: "✓", warning: "!", failed: "×", skipped: "–" };
@@ -10,6 +10,7 @@ export function StepTimeline({ generation }: { generation: GenerationDetail }) {
   const tCommon = useTranslations("common");
   const format = useFormatter();
   const states = deriveStepStates(generation);
+  const runs = countStepRuns(generation.steps);
   const score = (value: number | null | undefined) =>
     value === null || value === undefined ? tCommon("notScored") : format.number(value, UI.scoreFormat);
 
@@ -53,7 +54,10 @@ export function StepTimeline({ generation }: { generation: GenerationDetail }) {
             <div className="timeline-body">
               <p className="timeline-name">
                 {t(`${step}.name`)}
-                <span className="timeline-state">{t(`state.${state}`)}</span>
+                <span className="timeline-state">
+                  {t(`state.${state}`)}
+                  {runs[step] > 1 && ` · ${t("iterations", { count: runs[step] })}`}
+                </span>
               </p>
               <p className="timeline-detail">{(done && summary(step)) || t(`${step}.role`)}</p>
             </div>

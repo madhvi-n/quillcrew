@@ -40,6 +40,7 @@ function detailOf(summary: GenerationSummary): GenerationDetail {
     issues: [],
     failure: null,
     startedAt: null,
+    steps: [],
   };
 }
 

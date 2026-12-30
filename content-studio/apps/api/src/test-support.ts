@@ -108,6 +108,7 @@ export function runDetail(overrides: Partial<GenerationDetail> = {}): Generation
     issues: [],
     failure: null,
     startedAt: new Date().toISOString(),
+    steps: [],
     ...overrides,
   };
 }

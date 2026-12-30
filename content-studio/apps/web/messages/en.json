@@ -108,7 +108,8 @@
       "judge": "Judge score: {score}",
       "memory": "Saved to memory"
     },
-    "announcement": "{step}: {state}"
+    "announcement": "{step}: {state}",
+    "iterations": "ran {count, plural, other {# times}}"
   },
   "generate": {
     "title": "Generate",

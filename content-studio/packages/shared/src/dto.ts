@@ -106,15 +106,28 @@ export interface GenerationDetail extends GenerationSummary {
   issues: PipelineIssue[];
   failure: GenerationFailure | null;
   startedAt: string | null;
+  /** Every step that finished, in order. A step can appear more than once (a retry or revision loop). */
+  steps: StepRun[];
 }
 
-/** One finished pipeline step, pushed to the browser over SSE. `issues` is the full list so far. */
-export type StepEvent =
-  | { step: "research"; data: ResearchData; issues: PipelineIssue[] }
-  | { step: "write"; data: PostData | null; issues: PipelineIssue[] }
-  | { step: "validate"; data: ValidationData; issues: PipelineIssue[] }
-  | { step: "judge"; data: JudgeData; issues: PipelineIssue[] }
-  | { step: "memory"; data: null; issues: PipelineIssue[] };
+/** One finished run of a pipeline step. `iteration` counts that step's runs, from 1. */
+export interface StepRun {
+  step: PipelineStep;
+  iteration: number;
+  finishedAt: string;
+}
+
+/**
+ * One finished pipeline step, pushed to the browser over SSE. `issues` is the full list so far.
+ * `iteration` is 1 the first time a step runs and goes up each time the graph loops back to it.
+ */
+export type StepEvent = { iteration: number; issues: PipelineIssue[] } & (
+  | { step: "research"; data: ResearchData }
+  | { step: "write"; data: PostData | null }
+  | { step: "validate"; data: ValidationData }
+  | { step: "judge"; data: JudgeData }
+  | { step: "memory"; data: null }
+);
 
 export interface StreamEndEvent {
   status: GenerationStatus;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { Pipeline, PipelineInput } from "@studio/pipeline";
+import { PipelineStepError, type Pipeline, type PipelineInput } from "@studio/pipeline";
 import type { GenerationFailure, GenerationJobData, StepEvent } from "@studio/shared";
 import type { Job } from "bullmq";
 import { pino } from "pino";
@@ -8,6 +8,7 @@ import { createProcessor, type ProcessorDeps } from "./processor";
 
 const RESEARCH: StepEvent = {
   step: "research",
+  iteration: 1,
   data: { queries: [], sources: [], insights: null },
   issues: [],
 };
@@ -63,6 +64,7 @@ describe("generation processor", () => {
     const { repo, saved, failures } = fakeRepo();
     const write: StepEvent = {
       step: "write",
+      iteration: 1,
       data: { content: "c", hook: "h", wordCount: 1, factsUsed: [] },
       issues: [],
     };
@@ -112,6 +114,7 @@ describe("generation processor", () => {
     const { repo, failures } = fakeRepo();
     const write: StepEvent = {
       step: "write",
+      iteration: 1,
       data: null,
       issues: [{ step: "write", code: "WRITER_FAILED", detail: "bad json" }],
     };
@@ -139,6 +142,17 @@ describe("generation processor", () => {
     });
     await assert.rejects(createProcessor(deps(repo, boom))(job), /database down/);
     assert.deepEqual(failures, [{ code: "PIPELINE_ERROR", step: "write", detail: "database down" }]);
+  });
+
+  it("blames the node that threw, when the pipeline names it", async () => {
+    const { repo, failures } = fakeRepo();
+    const { job } = fakeJob();
+    const boom = pipelineOf(async function* () {
+      yield RESEARCH;
+      throw new PipelineStepError("judge", new Error("judge prompt missing"));
+    });
+    await assert.rejects(createProcessor(deps(repo, boom))(job), /judge prompt missing/);
+    assert.deepEqual(failures, [{ code: "PIPELINE_ERROR", step: "judge", detail: "judge prompt missing" }]);
   });
 
   it("leaves the run open when BullMQ will retry", async () => {

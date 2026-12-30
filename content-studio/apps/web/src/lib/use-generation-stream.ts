@@ -25,6 +25,11 @@ export function applyStep(run: GenerationDetail, event: StepEvent): GenerationDe
     status: run.status === "QUEUED" ? "RUNNING" : run.status,
     currentStep: event.step,
     issues: event.issues,
+    // The browser's clock; the next snapshot replaces it with the worker's.
+    steps: [
+      ...run.steps,
+      { step: event.step, iteration: event.iteration, finishedAt: new Date().toISOString() },
+    ],
   };
   switch (event.step) {
     case "research":

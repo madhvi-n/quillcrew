@@ -1,4 +1,4 @@
-import { PIPELINE_STEPS, type GenerationDetail, type PipelineStep } from "@studio/shared";
+import { PIPELINE_STEPS, type GenerationDetail, type PipelineStep, type StepRun } from "@studio/shared";
 
 export type StepState = "pending" | "active" | "done" | "warning" | "failed" | "skipped";
 
@@ -27,4 +27,11 @@ export function deriveStepStates(
     return [step, "pending"];
   });
   return Object.fromEntries(entries) as Record<PipelineStep, StepState>;
+}
+
+/** How many times each step has finished. Runs saved before steps were recorded count as 0. */
+export function countStepRuns(steps: readonly StepRun[]): Record<PipelineStep, number> {
+  const counts = Object.fromEntries(PIPELINE_STEPS.map((step) => [step, 0])) as Record<PipelineStep, number>;
+  for (const run of steps) counts[run.step] = Math.max(counts[run.step], run.iteration);
+  return counts;
 }

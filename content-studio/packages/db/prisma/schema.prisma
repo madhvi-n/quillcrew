@@ -64,6 +64,9 @@ model Generation {
   source      GenerationSource @default(STUDIO)
   /// Last pipeline step that finished (research, write, validate, judge, memory).
   currentStep String?          @map("current_step")
+  /// Every step that finished, in order, as `{ step, iteration, finishedAt }`. A step that runs
+  /// again (a loop in the graph) is appended with the next iteration, not overwritten.
+  steps       Json             @default("[]")
   attempts    Int              @default(0)
 
   topic         String

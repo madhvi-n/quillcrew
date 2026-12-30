@@ -14,6 +14,7 @@ import {
   type PostVersion,
   type PostVersionSource,
   type ResearchData,
+  type StepRun,
   type ValidationData,
 } from "@studio/shared";
 
@@ -95,6 +96,7 @@ export function toDetail(row: Generation): GenerationDetail {
         }
       : null,
     startedAt: row.startedAt?.toISOString() ?? null,
+    steps: fromJson<StepRun[]>(row.steps) ?? [],
   };
 }
 

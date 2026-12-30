@@ -23,7 +23,7 @@ import {
   type StepEvent,
   type ValidationData,
 } from "@studio/shared";
-import { describeError } from "./errors";
+import { describeError, PipelineStepError } from "./errors";
 import { parseJsonObject } from "./json";
 import type { ChatClient } from "./llm";
 import { formatMemoryContext, type MemoryStore } from "./memory";
@@ -120,6 +120,17 @@ interface NodeUpdate {
   validatorOutput?: ValidationData;
   judgeOutput?: JudgeData;
   issues?: PipelineIssue[];
+}
+
+/** Tags anything a node throws with the node's step (see PipelineStepError). */
+function inStep(step: PipelineStep, node: (state: State) => Promise<NodeUpdate>) {
+  return async (state: State): Promise<NodeUpdate> => {
+    try {
+      return await node(state);
+    } catch (error) {
+      throw error instanceof PipelineStepError ? error : new PipelineStepError(step, error);
+    }
+  };
 }
 
 function issue(step: PipelineStep, code: PipelineIssueCode, detail: string | null): PipelineIssue {
@@ -331,11 +342,11 @@ export function createPipeline(deps: PipelineDeps) {
 
   // Compiled once per process and reused for every job.
   const graph = new StateGraph(PipelineState)
-    .addNode("research" satisfies PipelineStep, research)
-    .addNode("write" satisfies PipelineStep, write)
-    .addNode("validate" satisfies PipelineStep, validate)
-    .addNode("judge" satisfies PipelineStep, judgePost)
-    .addNode("memory" satisfies PipelineStep, remember)
+    .addNode("research" satisfies PipelineStep, inStep("research", research))
+    .addNode("write" satisfies PipelineStep, inStep("write", write))
+    .addNode("validate" satisfies PipelineStep, inStep("validate", validate))
+    .addNode("judge" satisfies PipelineStep, inStep("judge", judgePost))
+    .addNode("memory" satisfies PipelineStep, inStep("memory", remember))
     .addEdge(START, "research")
     .addEdge("research", "write")
     .addConditionalEdges("write", routeAfterWrite, { ok: "validate", failed: END })
@@ -344,12 +355,21 @@ export function createPipeline(deps: PipelineDeps) {
     .addEdge("memory", END)
     .compile();
 
-  /** Runs the graph and yields one StepEvent per finished node. */
+  /**
+   * Runs the graph and yields one StepEvent per finished node, numbered by how many times that
+   * node has run. A node that throws ends the run with a PipelineStepError naming the node.
+   */
   async function* run(
     input: PipelineInput,
     options: { signal?: AbortSignal } = {},
   ): AsyncGenerator<StepEvent> {
     const issues: PipelineIssue[] = [];
+    const runs = new Map<PipelineStep, number>();
+    const next = (step: PipelineStep) => {
+      const iteration = (runs.get(step) ?? 0) + 1;
+      runs.set(step, iteration);
+      return iteration;
+    };
     const stream = await graph.stream(
       { input },
       { streamMode: "updates", ...(options.signal ? { signal: options.signal } : {}) },
@@ -363,25 +383,37 @@ export function createPipeline(deps: PipelineDeps) {
           case "research":
             yield {
               step: "research",
+              iteration: next("research"),
               data: publicResearch(required(update.researchOutput, "researchOutput")),
               issues: soFar,
             };
             break;
           case "write":
-            yield { step: "write", data: update.writerOutput ?? null, issues: soFar };
+            yield {
+              step: "write",
+              iteration: next("write"),
+              data: update.writerOutput ?? null,
+              issues: soFar,
+            };
             break;
           case "validate":
             yield {
               step: "validate",
+              iteration: next("validate"),
               data: required(update.validatorOutput, "validatorOutput"),
               issues: soFar,
             };
             break;
           case "judge":
-            yield { step: "judge", data: required(update.judgeOutput, "judgeOutput"), issues: soFar };
+            yield {
+              step: "judge",
+              iteration: next("judge"),
+              data: required(update.judgeOutput, "judgeOutput"),
+              issues: soFar,
+            };
             break;
           case "memory":
-            yield { step: "memory", data: null, issues: soFar };
+            yield { step: "memory", iteration: next("memory"), data: null, issues: soFar };
             break;
           default:
             break; // Internal LangGraph channels; nothing to report.
