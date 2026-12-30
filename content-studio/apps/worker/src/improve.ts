@@ -9,6 +9,7 @@ import {
 } from "@studio/shared";
 import { UnrecoverableError, type Job } from "bullmq";
 import type { Logger } from "pino";
+import { noTracing, type Tracing } from "./tracing";
 
 /** A failure the revision reported itself (the writer gave nothing usable). */
 export class ImproveFailure extends Error {
@@ -23,6 +24,8 @@ export interface ImproveProcessorDeps {
   pipeline: Pick<Pipeline, "revise">;
   models: { agent: string; judge: string | null };
   logger: Logger;
+  /** Langfuse; defaults to none. */
+  tracing?: Tracing;
 }
 
 /**
@@ -31,6 +34,7 @@ export interface ImproveProcessorDeps {
  * (RUNNING → SUCCEEDED or FAILED). The run itself, its research and memory are left alone.
  */
 export function createImproveProcessor(deps: ImproveProcessorDeps) {
+  const tracing = deps.tracing ?? noTracing;
   return async function processImprovement(job: Job<ImproveVersionJobData>): Promise<void> {
     const { versionId } = job.data;
     const attempt = job.attemptsMade + 1;
@@ -55,7 +59,7 @@ export function createImproveProcessor(deps: ImproveProcessorDeps) {
       });
       log.info({ generationId: input.run.id, promptVersion: input.run.promptVersion }, "Improvement started");
 
-      const result = await deps.pipeline.revise({
+      const revisionInput = {
         topic: input.run.topic,
         tone: input.run.tone,
         postType: input.run.postType,
@@ -63,6 +67,19 @@ export function createImproveProcessor(deps: ImproveProcessorDeps) {
         currentPost: input.baseContent,
         feedback: input.feedback,
         research: input.run.research,
+      };
+      const trace = {
+        name: "improve-version",
+        userId: input.run.userId,
+        sessionId: input.run.id, // Same session as the run it improves.
+        tags: [input.run.promptVersion, input.run.tone, input.run.postType],
+        metadata: { versionId, attempt: String(attempt), agentModel: deps.models.agent },
+      };
+      const result = await tracing.trace(trace, async (score) => {
+        const revised = await deps.pipeline.revise(revisionInput);
+        score("validator_score", revised.validation?.score ?? null);
+        score("judge_overall", revised.judge?.overall ?? null);
+        return revised;
       });
       issues = result.issues;
       if (!result.post || !result.validation || !result.judge) {

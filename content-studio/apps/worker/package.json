@@ -12,6 +12,10 @@
     "eval": "tsx scripts/eval.ts"
   },
   "dependencies": {
+    "@langfuse/client": "6.3.0",
+    "@langfuse/otel": "6.3.0",
+    "@langfuse/tracing": "6.3.0",
+    "@opentelemetry/sdk-trace-node": "2.12.0",
     "@studio/db": "*",
     "@studio/pipeline": "*",
     "@studio/shared": "*",

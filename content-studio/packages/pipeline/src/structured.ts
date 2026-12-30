@@ -17,8 +17,11 @@ export class StructuredOutputError extends Error {
   }
 }
 
-/** Sends one user message (with the reply's JSON Schema) and returns the reply text. */
-export type Send = (user: string, responseFormat: ResponseFormat) => Promise<string>;
+/**
+ * Sends one user message (with the reply's JSON Schema) and returns the reply text. `attempt`
+ * is 2 for the repair retry.
+ */
+export type Send = (user: string, responseFormat: ResponseFormat, attempt: number) => Promise<string>;
 
 export interface StructuredReply<T> {
   value: T;
@@ -73,11 +76,11 @@ export async function askStructured<T>(
   send: Send,
 ): Promise<StructuredReply<T>> {
   const format = responseFormatOf(name, schema);
-  const first = await send(task, format);
+  const first = await send(task, format, 1);
   const checked = check(schema, first);
   if (checked.ok) return { value: checked.value, reply: first, repaired: false };
 
-  const second = await send(repairPrompt(task, first, checked.error), format);
+  const second = await send(repairPrompt(task, first, checked.error), format, 2);
   const rechecked = check(schema, second);
   if (rechecked.ok) return { value: rechecked.value, reply: second, repaired: true };
   throw new StructuredOutputError(`${name} reply did not match its schema: ${rechecked.error}`, second);

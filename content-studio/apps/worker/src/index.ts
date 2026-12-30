@@ -20,6 +20,7 @@ import { pino } from "pino";
 import { loadConfig } from "./config";
 import { createImproveProcessor } from "./improve";
 import { createProcessor } from "./processor";
+import { createLangfuseTracing, noTracing } from "./tracing";
 
 const config = loadConfig();
 const logger = pino({
@@ -96,9 +97,12 @@ const pipeline = createPipeline({
   },
 });
 
+const tracing = config.langfuse ? createLangfuseTracing(config.langfuse) : noTracing;
+logger.info({ langfuse: config.langfuse ? config.langfuse.baseUrl : "off" }, "Tracing");
+
 const models = { agent: config.agent.model, judge: config.judge?.model ?? null };
-const processGeneration = createProcessor({ repo, pipeline, models, logger });
-const processImprovement = createImproveProcessor({ versions, pipeline, models, logger });
+const processGeneration = createProcessor({ repo, pipeline, models, logger, tracing });
+const processImprovement = createImproveProcessor({ versions, pipeline, models, logger, tracing });
 
 /** Improvements (`improve-version`) share the queue with runs (`generate-post`); the job name says which. */
 const isImprovement = (job: Job<StudioJobData>): job is Job<ImproveVersionJobData> =>
@@ -143,6 +147,7 @@ worker.on("failed", (job, error) => {
 onShutdown(
   async () => {
     await worker.close(); // Lets in-flight jobs finish (bounded by SHUTDOWN_TIMEOUT_MS).
+    await tracing.shutdown(); // Sends the last buffered spans and scores.
     await prisma.$disconnect();
   },
   { timeoutMs: config.shutdownTimeoutMs, logger },
