@@ -170,6 +170,7 @@
     "RESEARCH_SEARCH_FAILED": "A web search failed; research continued with the other results.",
     "RESEARCH_SYNTHESIS_FAILED": "The research agent failed, so the writer got the raw search results.",
     "RESEARCH_SYNTHESIS_EMPTY": "The research agent returned nothing, so the writer got the raw search results.",
+    "RESEARCH_UNSTRUCTURED": "The research agent's reply wasn't in the expected format, even after one retry. The writer still got it, but its insights can't be shown.",
     "WRITER_FAILED": "The writer did not return a usable post.",
     "VALIDATOR_FAILED": "The validator failed, so the post was not validated.",
     "JUDGE_FAILED": "The judge failed, so the post was not scored.",

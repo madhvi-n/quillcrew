@@ -29,6 +29,7 @@ const schema = z.object({
 
   LLM_TIMEOUT_MS: envInt(120_000, { min: 1_000 }),
   LLM_MAX_RETRIES: envInt(2, { min: 0, max: 10 }),
+  LLM_STRUCTURED_OUTPUTS: envBool(false),
 
   TAVILY_API_KEY: z.string().min(1),
   RESEARCH_SEARCH_DEPTH: z.enum(SEARCH_DEPTHS).default("advanced"),
@@ -64,7 +65,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
       defaultVersion: raw.PROMPT_VERSION,
       cache: raw.PROMPT_CACHE_ENABLED,
     },
-    llm: { timeoutMs: raw.LLM_TIMEOUT_MS, maxRetries: raw.LLM_MAX_RETRIES },
+    llm: {
+      timeoutMs: raw.LLM_TIMEOUT_MS,
+      maxRetries: raw.LLM_MAX_RETRIES,
+      structuredOutputs: raw.LLM_STRUCTURED_OUTPUTS,
+    },
     agent: {
       baseURL: raw.GEMINI_BASE_URL,
       apiKey: raw.GEMINI_API_KEY,
